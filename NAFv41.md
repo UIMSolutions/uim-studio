@@ -1,4 +1,4 @@
-12
+1234
 # UIM Studio nach NAF 4.1
 
 Architekturbeschreibung von UIM Studio 0.2.0 nach dem Raster des [NATO Architecture Framework 4.1](https://www.nato.int/content/dam/nato/webready/documents/publications-and-reports/NATO-Architecture-Framework-v4-1-en.pdf) (Dokumentversion 2026.03). Sie richtet sich an alle, die das Studio einordnen, betreiben, prüfen oder weiterentwickeln.
@@ -357,7 +357,7 @@ Dauerhaft gespeichert werden Projekte, Sicherungen sowie eigene Vorlagen, Sprach
 
 | Art | Ressource | Realisiert |
 | --- | --- | --- |
-| Software des Studios | Oberfläche aus `dist` mit CodeMirror, Tabler, htmx, Lucide, fflate, markdown-it | N4 |
+| Software des Studios | Oberfläche aus `dist` mit CodeMirror, Tabler, htmx, Lucide, fflate | N4 |
 | Software des Studios | Prozess `uim-studio` auf Basis von vibe.d | N5 |
 | Software des Studios | Prozess `uim-studio --window` mit WebKitGTK 6.0 | N4 |
 | Fremdsoftware | Browser | N4 |
