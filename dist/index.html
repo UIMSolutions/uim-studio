@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UIM Studio</title>
+<link rel="stylesheet" href="vendor/codemirror.css"><link rel="stylesheet" href="studio.css"></head>
+<body>
+<header><strong><svg width="29" height="30" viewBox="0 0 32 32"><path fill="#ad9aff" d="M2 5l7-3v17l7 4 7-4V9l7-4v18l-14 8-14-8Z"/><path fill="#795af6" d="M12 5l8-4v16l-4 2-4-2Z"/></svg> UIM Studio</strong>
+<button id="project"></button>
+<div class="tools"><button id="save" title="Speichern (Strg+S)"><i data-lucide="save"></i></button><button id="zip" title="Projekt als ZIP exportieren"><i data-lucide="download"></i></button><button id="check"><i data-lucide="list-checks"></i>Prüfen</button></div></header>
+<main><nav><button id="files" title="Explorer"><i data-lucide="files"></i></button><button id="search" title="Projektsuche"><i data-lucide="search"></i></button><button id="spaces" title="Projekte"><i data-lucide="blocks"></i></button><button id="settings" title="Editor-Einstellungen"><i data-lucide="settings"></i></button></nav>
+<aside><div class="heading">Explorer<button id="add" title="Neue Datei"><i data-lucide="file-plus-2"></i></button></div><div id="tree"></div>
+<div class="heading outline">Gliederung</div><div id="symbols"></div></aside>
+<section><div id="tabs"></div><div id="crumb"></div><div id="editor"></div>
+<div id="panel"><div class="bar"><button id="output">Ausgabe</button><button id="issues">Probleme</button><button id="hide" title="Ausblenden"><i data-lucide="chevron-down"></i></button></div><div id="log"></div></div></section></main>
+<footer><button id="toggle"><i data-lucide="panel-bottom"></i>Konsole</button><span id="state"></span><span id="pos"></span><span>UTF-8</span><span id="lang"></span></footer>
+<dialog><form><div class="heading"><b></b><button type="button" id="cancel" title="Schließen"><i data-lucide="x"></i></button></div><div id="body"></div></form></dialog>
+<script src="vendor/lucide.min.js"></script><script src="vendor/fflate.js"></script><script src="vendor/codemirror.js"></script>
+<script src="vendor/d.js"></script><script src="vendor/javascript.js"></script><script src="vendor/markdown.js"></script>
+<script src="vendor/closebrackets.js"></script><script src="vendor/matchbrackets.js"></script><script src="vendor/active-line.js"></script>
+<script src="studio.js"></script></body></html>

@@ -1,0 +1,13 @@
+name: UIM Studio CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node --test tests/*.test.cjs
+      - run: sha256sum --check tests/vendor.sha256
