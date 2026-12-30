@@ -1,4 +1,4 @@
-module uim.studio.domain.workspace;
+module uim.studio.domain.types.workspace;
 
 import std.ascii : isAlphaNum, isLower, isDigit;
 import std.string : split;
@@ -6,6 +6,8 @@ import uim.foundation.core.typedidentifier : TypedIdentifier;
 
 alias WorkspaceId = TypedIdentifier!("studio.workspace", string);
 enum maxBytes = 1_048_576;
+
+@safe pure:
 
 bool validName(string name) {
     if (!name.length || name.length > 32 || !isLower(name[0]) || name == "constructor")

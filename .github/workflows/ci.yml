@@ -24,6 +24,13 @@ jobs:
       - uses: dlang-community/setup-dlang@v2
         with:
           compiler: ${{ matrix.compiler }}
+      - name: Install the sandbox and the debugger
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes bubblewrap gdb
+          # Ubuntu 24.04 keeps Bubblewrap from creating user namespaces
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: dub build --compiler="$DC"
       - run: dub test --compiler="$DC"
       - run: python3 tests/snapshot_api.py
+      - run: STUDIO_TEST_COMPILERS="$(basename "$DC")" STUDIO_BUILD_MOUNTS="$RUNNER_TOOL_CACHE" python3 tests/studio_api.py

@@ -1,0 +1,25 @@
+{
+    "server": {
+        "port": 8787,
+        "tlsCertificate": "",
+        "tlsKey": ""
+    },
+    "storage": {
+        "type": "filesystem",
+        "path": "data"
+    },
+    "build": {
+        "sandbox": "required",
+        "mounts": "",
+        "buildTimeout": 120,
+        "runTimeout": 10
+    },
+    "logging": {
+        "level": "info"
+    },
+    "compilers": [
+        {"id": "dmd", "name": "DMD", "executable": "dmd"},
+        {"id": "ldc2", "name": "LDC", "executable": "ldc2"},
+        {"id": "gdc", "name": "GDC", "executable": "gdc"}
+    ]
+}

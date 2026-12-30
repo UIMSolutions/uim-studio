@@ -1,0 +1,198 @@
+module uim.studio.presentation.web.controller;
+
+import std.algorithm : canFind, filter, map, splitter;
+import std.array : array, split;
+import std.file : readText;
+import std.string : lineSplitter, replace, strip, toLower;
+import uim.studio.application.dtos.project;
+import uim.studio.application.services.markdownrenderer;
+import uim.studio.container;
+import uim.studio.domain.entities.language;
+import uim.studio.domain.entities.report;
+import uim.studio.domain.enumerations.symbols;
+import uim.studio.domain.exceptions.errors;
+import uim.studio.domain.types.debugging;
+import uim.studio.domain.types.toolchain;
+import uim.studio.presentation.http.errors;
+import uim.studio.presentation.http.input;
+import uim.web.http.status : HttpStatus;
+import vibe.core.core : yield;
+import vibe.core.log : logError;
+import vibe.http.router;
+import vibe.http.server;
+
+/// Tool views of the browser interface. The browser owns the project, so it
+/// sends the files with every request and gets a fragment for htmx back.
+final class WebController {
+    enum maxRows = 500;
+    private Container container;
+
+    this(Container container) { this.container = container; }
+
+    void register(URLRouter router) {
+        router.get("/", &showStudio);
+        router.get("/index.html", &showStudio);
+        router.post("/ui/languages", guarded(&showLanguages));
+        router.post("/ui/languages/edit", guarded(&editLanguage));
+        router.post("/ui/languages/save", guarded(&saveLanguage));
+        router.post("/ui/languages/remove", guarded(&removeLanguage));
+        router.post("/ui/build", guarded(&showBuild));
+        router.post("/ui/build/:action", guarded(&build));
+        router.post("/ui/debug/start", guarded(&startDebugging));
+        router.post("/ui/debug/:command", guarded(&controlDebugger));
+        router.post("/ui/analysis", guarded(&analyze));
+        router.post("/ui/documentation", guarded(&document));
+    }
+
+    /// The same page works without a server, see README. This attribute enables the server tools.
+    private void showStudio(HTTPServerRequest request, HTTPServerResponse response) {
+        response.headers["Cache-Control"] = "no-cache";
+        response.writeBody(readText("dist/index.html").replace("<html ", "<html data-server "),
+            "text/html; charset=utf-8");
+    }
+
+    private alias Handler = void delegate(HTTPServerRequest, HTTPServerResponse);
+
+    private static HTTPServerRequestDelegate guarded(Handler handler) {
+        return (HTTPServerRequest request, HTTPServerResponse response) @trusted {
+            string message;
+            try {
+                handler(request, response);
+                return;
+            } catch (StudioException error) {
+                message = error.msg;
+                response.statusCode = statusOf(error);
+            } catch (HTTPStatusException error) {
+                throw error;
+            } catch (Exception error) {
+                logError("%s: %s", request.requestPath, error.msg);
+                message = "Interner Fehler. Einzelheiten stehen im Protokoll des Servers.";
+                response.statusCode = HttpStatus.InternalServerError;
+            }
+            response.render!("fragments/message.dt", message);
+        };
+    }
+
+    private static Project projectOf(HTTPServerRequest request) {
+        return Project.parse(request.form.get("project", ""), request.form.get("files", ""));
+    }
+
+    private static string[] lines(string text) {
+        return text.lineSplitter.filter!(line => line.length > 0).array;
+    }
+
+    // Languages
+
+    private void showLanguages(HTTPServerRequest request, HTTPServerResponse response) {
+        renderLanguages(projectOf(request), Language.init, "", response);
+    }
+
+    private void renderLanguages(Project project, Language edited, string notice, HTTPServerResponse response) {
+        auto languages = container.languages.forProject(project);
+        string[] missing;
+        foreach (id; project.languages)
+            if (!languages.canFind!(item => item.language.id == id)) missing ~= id;
+        response.render!("fragments/languages.dt", languages, missing, edited, notice, editorModes);
+    }
+
+    private void editLanguage(HTTPServerRequest request, HTTPServerResponse response) {
+        renderLanguages(projectOf(request), container.languages.get(request.form.get("id", "")), "", response);
+    }
+
+    private void saveLanguage(HTTPServerRequest request, HTTPServerResponse response) {
+        auto project = projectOf(request);
+        const isNew = request.form.get("isNew", "") == "true";
+        auto language = Language(request.form.get("id", "").strip, request.form.get("name", "").strip,
+            request.form.get("extensions", "").toLower.replace(",", " ").split
+                .map!(item => item[0] == '.' ? item[1 .. $] : item).array,
+            request.form.get("editorMode", ""), request.form.get("fileTemplate", "").replace("\r\n", "\n"));
+        if (isNew) container.languages.create(language);
+        else container.languages.update(language);
+        response.headers["HX-Trigger"] = "languagesChanged";
+        renderLanguages(project, Language.init, language.name ~ " gespeichert.", response);
+    }
+
+    private void removeLanguage(HTTPServerRequest request, HTTPServerResponse response) {
+        auto project = projectOf(request);
+        container.languages.remove(request.form.get("id", ""));
+        response.headers["HX-Trigger"] = "languagesChanged";
+        renderLanguages(project, Language.init, "Sprache gelöscht.", response);
+    }
+
+    // Toolchain
+
+    private void showBuild(HTTPServerRequest request, HTTPServerResponse response) {
+        auto compilers = container.builder.forProject(projectOf(request));
+        const canDebug = container.builder.canDebug;
+        string selected = request.form.get("compiler", "");
+        if (!compilers.canFind!(item => item.isAvailable && item.compiler.id == selected)) {
+            selected = null;
+            foreach (item; compilers)
+                if (item.isAvailable && !selected.length) selected = item.compiler.id;
+        }
+        response.render!("fragments/build.dt", compilers, selected, canDebug);
+    }
+
+    private static ProgramInput inputOf(HTTPServerRequest request) {
+        return ProgramInput(lines(request.form.get("arguments", "")), request.form.get("input", ""));
+    }
+
+    private void build(HTTPServerRequest request, HTTPServerResponse response) {
+        const result = container.builder.execute(projectOf(request), request.form.get("compiler", ""),
+            parseAction(request.params["action"]), parseMode(request.form.get("mode", "")), inputOf(request));
+        response.render!("fragments/result.dt", result);
+    }
+
+    private void startDebugging(HTTPServerRequest request, HTTPServerResponse response) {
+        BuildResult result;
+        const state = container.builder.startDebugging(projectOf(request), request.form.get("compiler", ""),
+            inputOf(request), parseBreakpoints(lines(request.form.get("breakpoints", ""))), result);
+        if (state.session.length) response.render!("fragments/debug.dt", state);
+        else response.render!("fragments/result.dt", result);
+    }
+
+    private void controlDebugger(HTTPServerRequest request, HTTPServerResponse response) {
+        const state = container.builder.control(request.form.get("session", ""),
+            parseCommand(request.params["command"]));
+        response.render!("fragments/debug.dt", state);
+    }
+
+    // Analysis
+
+    private Report reportOf(HTTPServerRequest request) {
+        return container.analyzer.analyze(projectOf(request), () @trusted { yield(); });
+    }
+
+    private void analyze(HTTPServerRequest request, HTTPServerResponse response) {
+        const report = reportOf(request);
+        const text = request.form.get("text", "").strip;
+        const usage = request.form.get("usage", "");
+        const showsLocals = request.form.get("locals", "") == "true";
+        const words = text.toLower.split;
+        const(Identifier)[] found;
+        size_t total;
+        size_t unused;
+        foreach (ref item; report.identifiers) {
+            unused += item.usage == UsageStatus.unused;
+            if (item.kind == SymbolKind.module_ || (item.isLocal && !showsLocals) || !matches(item, words)) continue;
+            if (usage == "unused" && item.usage != UsageStatus.unused) continue;
+            if (usage == "used" && !item.references && !item.testReferences) continue;
+            total++;
+            if (found.length < maxRows) found ~= item;
+        }
+        response.render!("fragments/analysis.dt", report, found, total, unused, text, usage, showsLocals);
+    }
+
+    private static bool matches(ref const Identifier item, const string[] words) {
+        const name = (item.moduleName ~ "." ~ item.qualifiedName).toLower;
+        foreach (word; words) if (!name.canFind(word)) return false;
+        return true;
+    }
+
+    private void document(HTTPServerRequest request, HTTPServerResponse response) {
+        const report = reportOf(request);
+        const markdown = renderMarkdown(request.form.get("project", ""), report);
+        const coverage = report.coverage;
+        response.render!("fragments/documentation.dt", report, markdown, coverage);
+    }
+}

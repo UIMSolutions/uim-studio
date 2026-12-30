@@ -1,0 +1,41 @@
+module uim.studio.container;
+
+import std.path : buildPath;
+import uim.studio.application.usecases.analyzeproject;
+import uim.studio.application.usecases.buildproject;
+import uim.studio.application.usecases.managelanguages;
+import uim.studio.application.usecases.managesnapshots;
+import uim.studio.infrastructure.clients.dparsesourceparser;
+import uim.studio.infrastructure.clients.gdbdebugger;
+import uim.studio.infrastructure.clients.processtoolchain;
+import uim.studio.infrastructure.clients.sandbox;
+import uim.studio.infrastructure.configuration.settings;
+import uim.studio.persistence.repositories.filelanguages;
+import uim.studio.persistence.repositories.filesnapshots;
+import uim.studio.persistence.repositories.memory;
+import uim.studio.ports.repositories.languages;
+import uim.studio.ports.repositories.snapshots;
+
+/// Connects the use cases with their adapters.
+final class Container {
+    Settings settings;
+    Workspaces workspaces;
+    ManageLanguages languages;
+    BuildProject builder;
+    AnalyzeProject analyzer;
+
+    this(Settings settings) {
+        this.settings = settings;
+        const isMemory = settings.storage == StorageKind.memory;
+        workspaces = new Workspaces(isMemory ? cast(SnapshotStore) new MemorySnapshots
+            : new FileSnapshots(buildPath(settings.storagePath, "snapshots")));
+        languages = new ManageLanguages(isMemory ? cast(LanguageStore) new MemoryLanguages
+            : new FileLanguages(buildPath(settings.storagePath, "languages")));
+        auto sandbox = new Sandbox(settings.sandbox, settings.mountedDirectories);
+        // Compilers need real files, also if nothing else is stored
+        auto toolchain = new ProcessToolchain(sandbox, buildPath(settings.storagePath, "builds"),
+            settings.buildTimeout, settings.runTimeout);
+        builder = new BuildProject(settings.compilers, toolchain, new GdbDebugger(sandbox, toolchain), languages);
+        analyzer = new AnalyzeProject(new DparseSourceParser);
+    }
+}

@@ -55,7 +55,7 @@ let writable=true;
 try{const data=localStorage.getItem(key); if(data) db=JSON.parse(data)}
 catch{writable=false}
 let p=db.projects[db.name], folded=new Set(), errors=[], docs=new Map(),mode='output';
-const cm=CodeMirror(id('editor'),{theme:'studio',lineNumbers:true,indentUnit:4,tabSize:4,autoCloseBrackets:true,matchBrackets:true,styleActiveLine:true,extraKeys:{Tab:c=>c.somethingSelected()?c.indentSelection('add'):c.replaceSelection('    '),'Ctrl-S':save,'Cmd-S':save}});
+const cm=CodeMirror(id('editor'),{theme:'studio',lineNumbers:true,gutters:['breakpoints','CodeMirror-linenumbers'],indentUnit:4,tabSize:4,autoCloseBrackets:true,matchBrackets:true,styleActiveLine:true,extraKeys:{Tab:c=>c.somethingSelected()?c.indentSelection('add'):c.replaceSelection('    '),'Ctrl-S':save,'Cmd-S':save}});
 function save(){
   try{
     if(!writable)throw Error();
@@ -63,18 +63,22 @@ function save(){
     id('state').textContent='Lokal gespeichert';
   }catch{id('state').textContent='Ungespeichert · ZIP exportieren'}
 }
-function lang(path){return ({d:'D',json:'JSON',md:'Markdown'})[path.split('.').pop()]||'Text'}
+// By file extension. The local server replaces this with its own languages.
+let languages={d:{name:'D',mode:'text/x-d',template:'module {module};\n'},json:{name:'JSON',mode:'application/json',template:'{}\n'},md:{name:'Markdown',mode:'text/x-markdown',template:''}};
+function language(path){const k=path.split('.').pop();return Object.hasOwn(languages,k)?languages[k]:{name:'Text',mode:'',template:''}}
+function lang(path){return language(path).name}
+function template(path){return language(path).template.replaceAll('{module}',()=>path.replace(/^source\//,'').replace(/\.\w+$/,'').replaceAll('/','.').replaceAll('-','_'))}
 function badge(path){
   const k=lang(path);
-  return '<span class="kind '+(k==='JSON'?'json':k==='Markdown'?'md':'')+'">'+({D:'D',JSON:'{}',Markdown:'M',Text:'#'})[k]+'</span>';
+  return '<span class="kind '+(k==='JSON'?'json':k==='Markdown'?'md':'')+'">'+(({D:'D',JSON:'{}',Markdown:'M'})[k]||'#')+'</span>';
 }
 const base=path=>path.split('/').pop();
 function openFile(path,line){
-  if(!docs.has(path))docs.set(path,new CodeMirror.Doc(p.files[path],({D:'text/x-d',JSON:'application/json',Markdown:'text/x-markdown'})[lang(path)]||null));
+  if(!docs.has(path))docs.set(path,new CodeMirror.Doc(p.files[path],language(path).mode||null));
   p.active=path;
   if(!p.tabs.includes(path))p.tabs.push(path);
   if(cm.getDoc()!==docs.get(path))cm.swapDoc(docs.get(path));
-  if(line!==undefined)cm.setCursor(line,0);
+  if(line!==undefined){cm.setCursor(line,0);cm.scrollIntoView(null,120)}
   id('lang').textContent=lang(path);
   id('crumb').innerHTML=db.name+' › '+path.split('/').join(' › ');
   id('project').innerHTML=icon('box')+db.name+icon('chevron-down');
@@ -146,7 +150,18 @@ for(const k of ['output','issues'])id(k).onclick=()=>{mode=k;log()};
 id('toggle').onclick=()=>panel(id('panel').hidden);
 id('hide').onclick=()=>panel(false);
 id('check').onclick=()=>{mode='output';panel(true);validate();id('log').prepend(new Date().toLocaleTimeString('de-DE')+' ')};
-cm.on('change',()=>{p.files[p.active]=cm.getValue();save();outline();validate()});
+// Saving and checking the whole project on every key press is slow for large projects.
+let pending=0;
+function flush(){if(pending){clearTimeout(pending);pending=0;save();outline();validate()}}
+cm.on('change',()=>{p.files[p.active]=cm.getValue();clearTimeout(pending);pending=setTimeout(flush,250)});
+addEventListener('pagehide',flush);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+/// Change a file from outside of the editor.
+function setFile(path,text){
+  p.files[path]=text;
+  if(docs.has(path))docs.get(path).setValue(text);
+  save();renderTree();validate();
+}
 cm.on('cursorActivity',position);
 id('save').onclick=()=>{save();if(id('state').textContent==='Lokal gespeichert')id('state').textContent+=' ✓'};
 function sidebar(show){$('aside').hidden=!show;id('files').classList.toggle('on',show);cm.refresh()}
@@ -164,11 +179,12 @@ function confirmButton(label){const b=button(body,label,null);b.type='submit';b.
 id('add').onclick=()=>{
   modal('Neue Datei','source/domain/order.d',path=>{
     if(!/^[a-zA-Z0-9_][\w.-]*(\/[a-zA-Z0-9_][\w.-]*)*$/.test(path)||Object.keys(p.files).some(f=>f===path||f.startsWith(path+'/')||path.startsWith(f+'/'))||path in Object.prototype)return 'Ungültiger oder bereits belegter Pfad.';
-    p.files[path]='';folded.clear();dialog.close();openFile(path);
+    p.files[path]=template(path);folded.clear();dialog.close();openFile(path);
   });confirmButton('Datei anlegen');
 };
 function selectProject(name){
-  dialog.close();db.name=name;p=db.projects[name];docs.clear();folded.clear();openFile(p.active);validate();
+  flush();dialog.close();db.name=name;p=db.projects[name];docs.clear();folded.clear();openFile(p.active);validate();
+  document.dispatchEvent(new Event('projectchange'));
 }
 id('spaces').onclick=id('project').onclick=()=>{
   modal('Lokale Projekte','neues-projekt',name=>{

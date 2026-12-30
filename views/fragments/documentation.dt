@@ -1,0 +1,48 @@
+- import uim.studio.application.services.markdownrenderer : splitCode;
+- import uim.studio.domain.enumerations.symbols;
+- import uim.studio.domain.types.documentation;
+- void renderText(string text)
+  - foreach (part; splitCode(text))
+    - if (part.isCode)
+      pre.tool-output= part.text
+    - else
+      p.doc-text= part.text
+- void renderDoc(const Documentation documentation)
+  - renderText(documentation.text);
+  - if (documentation.parameters.length)
+    dl.row
+      - foreach (parameter; documentation.parameters)
+        dt.col-4
+          code= parameter.name
+        dd.col-8= parameter.text
+  - foreach (section; documentation.sections)
+    h5= section.title
+    - renderText(section.text);
+h2.tool-title Dokumentation
+p.text-secondary #{coverage[1]} von #{coverage[0]} öffentlichen Deklarationen sind dokumentiert.
+- if (coverage[0])
+  progress.progress.mb-3(value="#{coverage[1]}", max="#{coverage[0]}", aria-label="Dokumentierte Deklarationen")
+.btn-list.mb-3
+  button.btn.btn-primary(type="button", data-document="save") Als docs/API.md speichern
+  button.btn(type="button", data-document="download") Markdown herunterladen
+textarea#documentation-markdown(hidden)= "\n" ~ markdown
+- foreach (problem; report.problems)
+  .alert.alert-warning #{problem.file}:#{problem.line} #{problem.message}
+- foreach (item; report.modules)
+  - if (!item.isTest)
+    details.card.mb-2(open)
+      summary.card-header= item.name
+      .card-body
+        - renderDoc(item.documentation);
+        - foreach (identifier; report.identifiers)
+          - if (identifier.isDocumented && identifier.file == item.file)
+            .mb-3
+              h4.mb-1
+                a(href="#", data-file="#{identifier.file}", data-line="#{identifier.line}")= identifier.qualifiedName
+                |  
+                small.text-secondary= identifier.kind.label
+              pre.tool-output= identifier.signature
+              - if (identifier.documentation.isEmpty)
+                button.btn.btn-sm(type="button", data-comment="#{identifier.file}", data-line="#{identifier.line}") Kommentar einfügen
+              - else
+                - renderDoc(identifier.documentation);

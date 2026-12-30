@@ -6,7 +6,7 @@ Im entpackten Ordner lokal starten und http://127.0.0.1:8080 öffnen.
 
     python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 
-Alle Bibliotheken liegen unter dist/vendor inklusive Lizenztexten. Kein Build und kein CDN erforderlich. CodeMirror 5.65.20, Lucide 0.468.0, fflate 0.8.2.
+Alle Bibliotheken liegen unter dist/vendor inklusive Lizenztexten. Kein Build und kein CDN erforderlich. CodeMirror 5.65.20, Lucide 0.468.0, fflate 0.8.2, Tabler 1.7.3, htmx 2.0.11.
 
 Oben über den Projektnamen ein D-Projekt anlegen. Im Explorer neue Dateien mit relativem Pfad anlegen. Die Lupe durchsucht bis zu 100 Treffer. Projekte liegen im localStorage des jeweiligen Browserprofils und Ursprungs. Nur einen Tab gleichzeitig verwenden. Vor dem Löschen von Browserdaten per Download als ZIP sichern. Kein Reimport in dieser Version.
 
@@ -14,7 +14,7 @@ Prüfen kontrolliert das JSON, zwei Manifestfelder und per Textmuster den Einsti
 
 ## Ausblick
 
-Die statische Oberfläche führt keine Befehle aus. Geplant sind ein vibe.d-Adapter für versionierte Arbeitsbereiche und ein isolierter Build-Dienst mit fest definierten Aktionen für uim-developer, DUB und LDC. Keine Shell-Eingabe vom Browser übernehmen. Builds pro Projekt mit Ressourcenlimits und standardmäßig ohne Netzwerk ausführen. Für semantische Diagnosen ist serve-d per LSP vorgesehen.
+Für semantische Diagnosen ist serve-d per LSP vorgesehen. Eine Anbindung von uim-developer soll ebenfalls nur fest definierte Aktionen anbieten.
 
 ## Tests
 
@@ -38,18 +38,99 @@ Im Projektverzeichnis mit LDC oder DMD und DUB starten. Die erste Auflösung ben
     dub build --compiler=ldc2
     dub test --compiler=ldc2
     python3 tests/snapshot_api.py
+    python3 tests/studio_api.py
     ./bin/uim-studio
+
+snapshot_api.py benötigt den freien Port 8787. studio_api.py benötigt gcc, gdb, Bubblewrap und mindestens einen D-Compiler und prüft alle verfügbaren Compiler. Schneller geht es mit einem Aufruf je Compiler in getrennten Terminals, zum Beispiel mit STUDIO_TEST_COMPILERS=ldc2 und STUDIO_TEST_COMPILERS=dmd.
 
 Nur http://127.0.0.1:8787 verwenden. Über das Datenbank-Symbol oben ein Projekt ausdrücklich sichern. Jede Sicherung braucht einen freien Namen. Eine vorhandene Sicherung lässt sich als neues Browserprojekt öffnen. Bei Namenskonflikten erhält das Projekt einen numerischen Suffix. Browserdaten sind je Ursprung getrennt. Die private Webversion und andere Ports sehen die Daten dieses Ursprungs nicht.
 
 Der Server speichert je Sicherung ein JSON-Objekt unter data/snapshots außerhalb von dist. Dateinamen im Objekt sind nur Schlüssel. Das Dateisystem muss Hardlinks unterstützen. Das Datenverzeichnis gehört in ein privates Arbeitsverzeichnis. Nur für einen einzelnen Benutzer auf einem vertrauenswürdigen Rechner vorgesehen. Lokale Prozesse können auf die API zugreifen. Keine Benutzeranmeldung, Verschlüsselung oder Gesamtquote. Keine Portweiterleitung und kein öffentlicher Betrieb.
+
+## Werkzeuge
+
+Die Werkzeuge erscheinen links in der Leiste, sobald die Seite vom lokalen Server kommt. Im statischen Betrieb fehlen sie.
+
+- **Kompilieren, Starten und Debuggen** (F5): Compiler und Build-Typ wählen, Argumente und Standardeingabe angeben. Haltepunkte per Klick neben die Zeilennummer setzen.
+- **Analyse**: Module, Importe und Verwendungen aller Deklarationen. Umschalt+F12 zeigt die Verwendungen des Namens am Cursor. Namen werden ohne Typinferenz aufgelöst, mehrdeutige Treffer sind markiert.
+- **Dokumentation**: aus Ddoc-Kommentaren erzeugtes Markdown, als docs/API.md im Projekt speichern oder herunterladen.
+- **Sprachen**: Sprachen für das Projekt auswählen und eigene anlegen. Mitgelieferte Sprachen sind nicht änderbar.
+
+Die gewählten Sprachen und der Compiler stehen in uim-studio.json im Projekt.
+
+## Isolierung
+
+Compiler, Programme und Debugger laufen in Bubblewrap ohne Netzwerk und ohne Zugriff auf das Benutzerverzeichnis. Erforderlich sind /usr/bin/bwrap und /usr/bin/prlimit, zum Debuggen zusätzlich gdb. Sichtbar sind /usr, die Verzeichnisse aus build.mounts und lesend ~/.dub/packages. DUB lädt nichts nach. Abhängigkeiten vorher mit dub fetch holen.
+
+Grenzen je Befehl sind 8 GiB Adressraum, 512 MiB je Datei, 256 KiB Ausgabe und die eingestellten Laufzeiten. Es läuft immer nur ein Vorgang gleichzeitig.
+
+Mit STUDIO_SANDBOX=off laufen Compiler und Programme mit allen Rechten des Benutzers. Nur für eigenen Code verwenden.
+
+Unter Ubuntu ab 23.10 kann AppArmor Bubblewrap blockieren. Dann ein AppArmor-Profil für /usr/bin/bwrap einrichten.
+
+## Konfiguration
+
+Der Server liest config/default.json oder die Datei aus STUDIO_CONFIG. Umgebungsvariablen haben Vorrang.
+
+| Einstellung | Umgebungsvariable | Standard |
+| --- | --- | --- |
+| server.port | STUDIO_PORT | 8787 |
+| server.tlsCertificate | STUDIO_TLS_CERTIFICATE | leer |
+| server.tlsKey | STUDIO_TLS_KEY | leer |
+| storage.type | STUDIO_STORAGE | filesystem, sonst memory |
+| storage.path | STUDIO_STORAGE_PATH | data |
+| build.sandbox | STUDIO_SANDBOX | required, sonst off |
+| build.mounts | STUDIO_BUILD_MOUNTS | leer, absolute Pfade mit Doppelpunkt getrennt |
+| build.buildTimeout | STUDIO_BUILD_TIMEOUT | 120 Sekunden |
+| build.runTimeout | STUDIO_RUN_TIMEOUT | 10 Sekunden |
+| logging.level | STUDIO_LOG_LEVEL | info, sonst debug, warn oder error |
+
+Compiler außerhalb von /usr brauchen einen Eintrag in build.mounts und müssen im PATH stehen oder mit absolutem Pfad angegeben sein.
+
+Ein weiterer Compiler braucht nur einen Eintrag unter compilers. Ohne build wird er über DUB verwendet. Die Sprache muss unter Sprachen angelegt sein.
+
+    {"id": "gcc", "name": "GCC", "language": "c", "executable": "gcc",
+     "build": ["{executable}", "-g", "-o", "{output}", "{sources}"]}
+
+Platzhalter sind {executable}, {mode}, {output} und {sources}. Ein optionaler Befehl test ermöglicht den Testlauf.
+
+## API
 
 | Aufruf | Ergebnis |
 | --- | --- |
 | GET /api/v1/snapshots/ | Liste der Namen |
 | POST /api/v1/snapshots/{name} | 201 angelegt, 409 belegt, 400 ungültig |
 | GET /api/v1/snapshots/{name} | Projektdateien oder 404 |
+| GET /api/v1/languages | Liste der Sprachen |
+| POST /api/v1/languages | 201 angelegt, 409 Kennung oder Endung belegt |
+| PUT /api/v1/languages/{id} | Sprache geändert, 409 bei mitgelieferten |
+| DELETE /api/v1/languages/{id} | Sprache gelöscht, 409 bei mitgelieferten |
+| GET /api/v1/compilers | Compiler mit Verfügbarkeit und Version |
+| POST /api/v1/builds | Ergebnis von Build und Programm mit Diagnosen |
+| POST /api/v1/debug | 201 Sitzung gestartet, 422 Build fehlgeschlagen |
+| POST /api/v1/debug/{session}/{command} | Neuer Zustand der Sitzung |
+| POST /api/v1/analysis | Module, Deklarationen und Probleme |
+| POST /api/v1/documentation | Dokumentation als Markdown |
 
-Alle API-Aufrufe benötigen den Header X-UIM-Studio mit dem Wert 1. POST erwartet application/json mit relativen Pfaden und Textinhalten. Maximal 256 Dateien und 1 MiB pro Sicherung einschließlich JSON. dub.json und source/app.d sind erforderlich. Auch unfertige Dateien können gesichert werden.
+Alle API-Aufrufe benötigen den Header X-UIM-Studio mit dem Wert 1. POST und PUT erwarten application/json. Ungültige Angaben ergeben 400, unbekannte Namen 404. 503 bedeutet, dass ein Compiler fehlt oder ein anderer Vorgang läuft.
 
-Die Präsentationsschicht ruft Workspaces über den lokalen HTTP-Adapter auf. Der Anwendungsdienst nutzt den Port SnapshotStore. DiskSnapshots implementiert ihn. Eine spätere Anbindung von uim-developer soll in einem getrennten Prozess erfolgen. Diese Version führt keine Build- oder CLI-Befehle aus.
+Eine Sicherung ist ein Objekt aus relativen Pfaden und Textinhalten. Maximal 256 Dateien und 1 MiB pro Sicherung einschließlich JSON. dub.json und source/app.d sind erforderlich. Auch unfertige Dateien können gesichert werden.
+
+Eine Sprache hat die Felder id, name, extensions, editorMode und fileTemplate.
+
+Builds, Debugger, Analyse und Dokumentation erwarten das Projekt mit name und files. Für files gelten dieselben Regeln wie für Sicherungen. Weitere Felder:
+
+| Feld | Aufruf | Bedeutung |
+| --- | --- | --- |
+| compiler | builds, debug | Kennung aus /api/v1/compilers |
+| action | builds | compile, run oder test |
+| mode | builds | debug oder release |
+| arguments | builds, debug | Liste von Programmargumenten |
+| input | builds, debug | Standardeingabe, höchstens 64 KiB |
+| breakpoints | debug | Liste wie source/app.d:12 |
+
+Befehle des Debuggers sind next, step, finish, continue, pause und stop.
+
+## Architektur
+
+Die Schichten liegen unter source/uim/studio. presentation enthält die JSON-Schnittstelle (rest) und die HTML-Fragmente für htmx (web, Vorlagen in views). application enthält die Anwendungsfälle, domain die Regeln ohne Ein- und Ausgabe. ports beschreibt die Schnittstellen nach außen, persistence und infrastructure implementieren sie. container.d verbindet alles.

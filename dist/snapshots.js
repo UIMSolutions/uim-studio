@@ -1,6 +1,6 @@
 'use strict';
 // Static hosting and file:// remain entirely browser-local.
-if (location.origin === 'http://127.0.0.1:8787') {
+if ('server' in document.documentElement.dataset) {
   const endpoint = '/api/v1/snapshots/';
   const headers = {'X-UIM-Studio':'1'};
   const trigger = button($('.tools'),icon('database'),null);

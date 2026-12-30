@@ -1,0 +1,247 @@
+"""Tests languages, compilers, debugger, analysis and documentation of the built server.
+
+Needs dub, gcc, gdb, Bubblewrap and at least one D compiler. STUDIO_TEST_COMPILERS lists the
+compilers that must work, separated by commas. Default: all that the server can use.
+"""
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+import time
+from urllib.parse import urlencode
+
+root = Path(__file__).resolve().parents[1]
+with socket.socket() as probe:
+    probe.bind(('127.0.0.1', 0))
+    port = probe.getsockname()[1]
+
+
+def request(status, method, path, body=None, form=False, extra=None):
+    headers = {'X-UIM-Studio': '1',
+               'Content-Type': 'application/x-www-form-urlencoded' if form else 'application/json'}
+    headers.update(extra or {})
+    if body is not None:
+        body = urlencode(body) if form else json.dumps(body)
+    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=60)
+    try:
+        conn.request(method, path, body, headers)
+        response = conn.getresponse()
+        data = response.read().decode()
+        assert response.status == status, (method, path, response.status, data[:800])
+        return json.loads(data) if response.getheader('Content-Type', '').startswith('application/json') else data
+    finally:
+        conn.close()
+
+
+APP = '''module app;
+
+import std.stdio;
+import shapes.circle : area;
+
+int unusedHelper() { return 1; }
+
+void main(string[] args)
+{
+    string name = readln();
+    writeln("Hallo ", name, args[1 .. $]);
+    int size = area(3);
+    writeln(size);
+}
+'''
+CIRCLE = '''/// Rechnet mit Kreisen.
+module shapes.circle;
+
+/// Fläche ohne Pi.
+/// Params:
+///   radius = der Radius
+/// Returns: das Quadrat
+int area(int radius)
+{
+    int square = radius * radius;
+    return square;
+}
+
+unittest { assert(area(2) == 4); }
+'''
+files = {
+    'source/app.d': APP,
+    'source/shapes/circle.d': CIRCLE,
+    'dub.json': json.dumps({'name': 'demo', 'targetType': 'executable'}),
+}
+
+
+def project(**changes):
+    return {'name': 'demo', 'files': {**files, **changes.pop('files', {})}, **changes}
+
+
+def test_guard():
+    for path in ('/ui/analysis', '/api/v1/builds'):
+        request(403, 'POST', path, {}, extra={'X-UIM-Studio': '0'})
+        request(403, 'POST', path, {}, extra={'Origin': 'http://evil.invalid'})
+        request(403, 'POST', path, {}, extra={'Host': 'evil.invalid'})
+    request(400, 'POST', '/api/v1/analysis', {'name': 'demo', 'files': {'../x': ''}})
+    request(400, 'POST', '/api/v1/analysis', {'name': '../x', 'files': files})
+    request(404, 'GET', '/api/v1/unknown')
+    assert 'data-server' in request(200, 'GET', '/')
+
+
+def test_languages():
+    api = '/api/v1/languages'
+    count = len(request(200, 'GET', api))
+    c = {'id': 'c', 'name': 'C <99>', 'extensions': ['c'], 'editorMode': '', 'fileTemplate': '// {module}'}
+    request(201, 'POST', api, c)
+    request(409, 'POST', api, c)
+    request(409, 'POST', api, {**c, 'id': 'other', 'extensions': ['d']})
+    request(400, 'POST', api, {**c, 'id': '../c'})
+    assert request(200, 'PUT', api + '/c', {**c, 'extensions': ['c', 'h']})['extensions'] == ['c', 'h']
+    form = {'project': 'demo', 'files': json.dumps(files)}
+    page = request(200, 'POST', '/ui/languages', form, form=True)
+    assert 'C &lt;99&gt;' in page and '<99>' not in page
+    page = request(200, 'POST', '/ui/languages/save',
+                   {**form, 'isNew': 'true', 'id': 'zig', 'name': 'Zig', 'extensions': '.zig, zon'}, form=True)
+    assert 'Zig gespeichert' in page
+    assert request(200, 'GET', api)[-1]['extensions'] == ['zig', 'zon']
+    request(200, 'POST', '/ui/languages/remove', {**form, 'id': 'zig'}, form=True)
+    request(409, 'DELETE', api + '/d')
+    request(200, 'DELETE', api + '/c')
+    request(404, 'DELETE', api + '/c')
+    assert len(request(200, 'GET', api)) == count
+
+
+def test_analysis():
+    report = request(200, 'POST', '/api/v1/analysis', project())
+    modules = {item['name']: item for item in report['modules']}
+    assert modules['app']['imports'] == ['shapes.circle'] and modules['app']['externalImports'] == ['std.stdio']
+    assert modules['shapes.circle']['importedBy'] == ['app']
+    found = {item['name']: item for item in report['declarations']}
+    assert found['unusedHelper']['usage'] == 'unused'
+    assert {'file': 'source/app.d', 'line': 12} in found['area']['locations']
+    page = request(200, 'POST', '/ui/analysis',
+                   {'project': 'demo', 'files': json.dumps(files), 'usage': 'unused'}, form=True)
+    assert 'unusedHelper' in page and '>area<' not in page
+    # Broken and deeply nested code must not stop the server
+    for code in ('void f( {', '"', '/*', 'int a = ' + '(' * 20000 + '1' + ')' * 20000 + ';',
+                 'int a = ' + '1 ~ ' * 20000 + '1;', '{' * 20000, 'int a = ' + '- ' * 50000 + '1;',
+                 'int a = ' + '- ' * 4900 + '1;', 'int a = ' + '1 ~ ' * 2400 + '1;', 'int a = ' + '(' * 199 + '1;',
+                 'void f() { ' + 'if (a) b; else ' * 4900 + 'c; }', 'void f() ' + '{' * 199, 'int a = b' + '()' * 2400 + ';'):
+        request(200, 'POST', '/api/v1/analysis', project(files={'source/bad.d': code}))
+
+
+def test_documentation():
+    text = request(200, 'POST', '/api/v1/documentation', project())
+    for part in ('## shapes.circle', 'Fläche ohne Pi.', '| radius | der Radius |', '**Returns**', 'int area(int radius)'):
+        assert part in text, (part, text)
+    page = request(200, 'POST', '/ui/documentation', {'project': 'demo', 'files': json.dumps(files)}, form=True)
+    assert 'Kommentar einfügen' in page and 'das Quadrat' in page
+
+
+def test_compiler(compiler):
+    def build(action, **changes):
+        return request(200, 'POST', '/api/v1/builds', project(compiler=compiler, action=action, **changes))
+
+    result = build('run', arguments=['a b', '$(id)'], input='Welt\n')
+    assert result['program']['exitCode'] == 0, result
+    assert result['program']['output'] == 'Hallo Welt\n["a b", "$(id)"]\n9\n', result
+    result = build('test')
+    assert result['build']['exitCode'] == 0 and result['program'] is None, result
+    result = build('compile', mode='release')
+    assert result['build']['exitCode'] == 0, result
+    result = build('run', files={'source/shapes/circle.d': CIRCLE.replace('return square', 'return missing')})
+    assert result['program'] is None
+    assert any(item['file'] == 'source/shapes/circle.d' and item['line'] == 11 and item['severity'] == 'error'
+               for item in result['diagnostics']), result
+
+    # The program sees neither the home directory nor the network, and it is stopped
+    isolated = '''import std.file, std.socket, std.stdio;
+void main() {
+    writeln(exists("%s"));
+    try { new TcpSocket(new InternetAddress("127.0.0.1", %d)); writeln("network"); }
+    catch (Exception) writeln("offline");
+    symlink("/etc/passwd", "source/link.d");
+    stdout.flush();
+    for (;;) {}
+}''' % (root, port)
+    result = build('run', files={'source/app.d': isolated})['program']
+    assert result['isTimeout'] and result['output'] == 'false\noffline\n', result
+    result = build('run', files={'source/app.d': 'import std.stdio; void main() { for (;;) writeln("spam"); }'})
+    assert result['program']['isTruncated'], result['program']['exitCode']
+
+    # Debugger
+    start = project(compiler=compiler, arguments=['x y'], input='Welt\n', breakpoints=['source/shapes/circle.d:10'])
+    state = request(201, 'POST', '/api/v1/debug', start)
+    control = lambda command: request(200, 'POST', f'/api/v1/debug/{state["session"]}/{command}')
+    assert state['status'] == 'paused' and 'Hallo Welt' in state['output'] and 'x y' in state['output'], state
+    assert (state['frames'][0]['file'], state['frames'][0]['line']) == ('source/shapes/circle.d', 10), state
+    assert state['frames'][1]['file'] == 'source/app.d'
+    request(503, 'POST', '/api/v1/builds', project(compiler=compiler, action='compile'))
+    state = control('next')
+    assert {'name': 'square', 'value': '9'} in state['variables'], state
+    state = control('finish')
+    assert state['frames'][0]['file'] == 'source/app.d', state
+    state = control('continue')
+    assert state['status'] == 'finished' and state['output'].endswith('9\n'), state
+    request(404, 'POST', f'/api/v1/debug/{state["session"]}/next')
+    # Without breakpoints it pauses in main. A running program can be paused and stopped.
+    state = request(201, 'POST', '/api/v1/debug', project(compiler=compiler, files={
+        'source/app.d': 'module app;\nvoid main()\n{\n    int n;\n    for (;;) n++;\n}\n'}))
+    assert state['status'] == 'paused' and state['frames'][0]['file'] == 'source/app.d', state
+    assert control('continue')['status'] == 'running'
+    assert control('pause')['status'] == 'paused'
+    assert control('stop')['status'] == 'finished'
+    request(422, 'POST', '/api/v1/debug', project(compiler=compiler, files={'source/app.d': 'void main() { x; }'}))
+
+
+def test_configured_compiler():
+    """A new compiler only needs an entry in the configuration."""
+    request(201, 'POST', '/api/v1/languages', {'id': 'c', 'name': 'C', 'extensions': ['c']})
+    code = '#include <stdio.h>\nint main(int argc, char **argv)\n{\n    int n = argc;\n    printf("%d", n);\n    return n;\n}\n'
+    body = project(compiler='gcc', action='run', arguments=['a'], files={'main.c': code})
+    result = request(200, 'POST', '/api/v1/builds', body)
+    assert result['program']['output'] == '2' and result['program']['exitCode'] == 2, result
+    request(400, 'POST', '/api/v1/builds', {**body, 'action': 'test'})
+    state = request(201, 'POST', '/api/v1/debug', {**body, 'breakpoints': ['main.c:5']})
+    assert state['frames'][0]['line'] == 5 and {'name': 'n', 'value': '2'} in state['variables'], state
+    request(200, 'POST', f'/api/v1/debug/{state["session"]}/stop')
+    request(200, 'DELETE', '/api/v1/languages/c')
+
+
+with tempfile.TemporaryDirectory() as work:
+    Path(work, 'dist').symlink_to(root / 'dist')
+    settings = json.loads((root / 'config/default.json').read_text())
+    settings['compilers'].append({'id': 'gcc', 'name': 'GCC', 'language': 'c', 'executable': 'gcc',
+                                  'build': ['{executable}', '-g', '-o', '{output}', '{sources}']})
+    Path(work, 'config').mkdir()
+    Path(work, 'config/default.json').write_text(json.dumps(settings))
+    server = subprocess.Popen([root / 'bin/uim-studio'], cwd=work,
+                              env={**os.environ, 'STUDIO_PORT': str(port), 'STUDIO_RUN_TIMEOUT': '2'})
+    try:
+        for attempt in range(60):
+            assert server.poll() is None
+            try:
+                test_guard()
+                break
+            except ConnectionRefusedError:
+                time.sleep(.1)
+        else:
+            raise TimeoutError('server did not start')
+        test_languages()
+        test_analysis()
+        test_documentation()
+        test_configured_compiler()
+        available = {item['id']: item for item in request(200, 'GET', '/api/v1/compilers')}
+        wanted = os.environ.get('STUDIO_TEST_COMPILERS')
+        wanted = wanted.split(',') if wanted else [name for name, item in available.items() if item['isAvailable'] and name != 'gcc']
+        assert wanted, available
+        for name in wanted:
+            assert available[name]['isAvailable'], available[name]
+            test_compiler(name)
+            print('ok', name, available[name]['details'])
+        # The server has to stop although a program is being debugged
+        request(201, 'POST', '/api/v1/debug', project(compiler=wanted[0], input='x'))
+        assert server.poll() is None
+    finally:
+        server.terminate()
+        server.wait(timeout=5)
