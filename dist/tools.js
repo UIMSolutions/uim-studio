@@ -8,6 +8,7 @@ if ('server' in document.documentElement.dataset) {
 
   function show(name, values = {}) {
     flush();
+    endSession();
     active = name;
     tool.hidden = false;
     message.replaceChildren();
@@ -33,7 +34,7 @@ if ('server' in document.documentElement.dataset) {
     cm.refresh();
   }
   for (const b of document.querySelectorAll('[data-tool]'))
-    b.onclick = () => active === b.dataset.tool ? close() : (endSession(), show(b.dataset.tool));
+    b.onclick = () => active === b.dataset.tool ? close() : show(b.dataset.tool);
   id('tool-close').onclick = close;
   document.addEventListener('projectchange', () => { endSession(); if (active) show(active); });
 
@@ -88,10 +89,9 @@ if ('server' in document.documentElement.dataset) {
     return (found.find(item => item.language && item.language === current) ?? found.find(item => !item.language))?.text;
   });
   function takeSelection(field) {
-    const lines = cm.getSelection().split('\n');
-    // The first line may start in the middle, so its indentation is taken from the editor
-    lines[0] = cm.getRange({line: cm.getCursor('from').line, ch: 0}, cm.getCursor('from')).match(/^\s*$/)
-      ? cm.getRange({line: cm.getCursor('from').line, ch: 0}, cm.getCursor('from')) + lines[0] : lines[0];
+    const from = cm.getCursor('from'), before = cm.getLine(from.line).slice(0, from.ch);
+    // The first line may be selected without its indentation
+    const lines = ((before.trim() ? '' : before) + cm.getSelection()).split('\n');
     const indent = Math.min(...lines.filter(line => line.trim()).map(line => line.match(/^\s*/)[0].length));
     field.value = lines.map(line => line.slice(Number.isFinite(indent) ? indent : 0)).join('\n');
     field.focus();
@@ -149,7 +149,8 @@ if ('server' in document.documentElement.dataset) {
 
   // Breakpoints belong to lines, so they move when the text changes
   const gutter = 'breakpoints';
-  cm.on('gutterClick', (_, line) => {
+  cm.on('gutterClick', (_, line, clicked) => {
+    if (clicked === 'CodeMirror-foldgutter') return;
     const markers = cm.lineInfo(line).gutterMarkers;
     let dot = null;
     if (!markers?.[gutter]) {
@@ -263,5 +264,8 @@ if ('server' in document.documentElement.dataset) {
     const {anchor, head} = cm.findWordAt(cm.getCursor());
     const word = cm.getRange(anchor, head).trim();
     if (/^\w+$/.test(word)) show('analysis', {text: word, locals: 'true'});
-  }, 'F5': () => active === 'build' && content.querySelector('[hx-post="/ui/build/run"]')?.click() || show('build')});
+  }, 'F5': () => {
+    const run = active === 'build' && content.querySelector('[hx-post="/ui/build/run"]');
+    if (run) run.click(); else show('build');
+  }});
 }

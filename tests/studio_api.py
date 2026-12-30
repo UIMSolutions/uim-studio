@@ -3,6 +3,7 @@
 Needs dub, gcc, gdb, Bubblewrap and at least one D compiler. STUDIO_TEST_COMPILERS lists the
 compilers that must work, separated by commas. Default: all that the server can use.
 """
+import html
 import http.client
 import json
 import os
@@ -111,6 +112,75 @@ def test_languages():
     assert len(request(200, 'GET', api)) == count
 
 
+def test_snippets():
+    api = '/api/v1/snippets'
+    count = len(request(200, 'GET', api))
+    log = {'id': 'log', 'name': 'Log <1>', 'language': 'd', 'prefix': 'log', 'text': 'log("${1:x}");\n'}
+    request(201, 'POST', api, log)
+    request(409, 'POST', api, log)
+    request(409, 'POST', api, {**log, 'id': 'log-2'})
+    request(400, 'POST', api, {**log, 'id': 'log-2', 'language': 'zig'})
+    assert request(200, 'PUT', api + '/log', {**log, 'language': ''})['language'] == ''
+    form = {'project': 'demo', 'files': json.dumps(files)}
+    page = request(200, 'POST', '/ui/snippets', form, form=True)
+    assert 'Log &lt;1&gt;' in page and '<1>' not in page
+    page = request(200, 'POST', '/ui/snippets/save', {**form, 'isNew': 'true', 'id': 'two', 'name': 'Two', 'language': 'd',
+                                                      'prefix': 'two', 'text': 'a\r\n\tb'}, form=True)
+    assert 'Two gespeichert' in page
+    assert request(200, 'GET', api)[-1]['text'] == 'a\n\tb'
+    page = request(200, 'POST', '/ui/snippets/edit', {**form, 'id': 'two'}, form=True)
+    assert 'a\n\tb</textarea>' in html.unescape(page)
+    request(200, 'POST', '/ui/snippets/remove', {**form, 'id': 'two'}, form=True)
+    request(409, 'DELETE', api + '/d-main')
+    request(200, 'DELETE', api + '/log')
+    request(404, 'DELETE', api + '/log')
+    assert len(request(200, 'GET', api)) == count
+
+
+def test_templates():
+    api = '/api/v1/templates'
+    count = len(request(200, 'GET', api))
+    mine = {'id': 'mine', 'name': 'Mine', 'files': {'dub.sdl': 'name "{{name}}"', 'source/app.d': 'module {{module}};'}}
+    request(201, 'POST', api, mine)
+    request(409, 'POST', api, mine)
+    request(400, 'POST', api, {**mine, 'id': 'other', 'files': {'source/app.d': ''}})
+    request(400, 'POST', api, {**mine, 'id': 'other', 'files': {**mine['files'], '../x': ''}})
+    result = request(200, 'POST', api + '/mine/projects', {'name': 'my-app'})
+    assert result == {'name': 'my-app', 'files': {'dub.sdl': 'name "my-app"', 'source/app.d': 'module my_app;'}}
+    request(400, 'POST', api + '/mine/projects', {'name': '../x'})
+    # The view stores the current project and keeps the files when only the name changes
+    form = {'project': 'demo', 'files': json.dumps(files)}
+    page = request(200, 'POST', '/ui/templates/save', {**form, 'isNew': 'true', 'id': 'own', 'name': 'Own'}, form=True)
+    assert 'Own gespeichert' in page
+    stored = request(200, 'GET', api + '/own')['files']
+    assert json.loads(stored['dub.json'])['name'] == '{{name}}' and stored['source/app.d'] == APP
+    other = {**form, 'files': json.dumps({**files, 'source/app.d': ''}), 'isNew': 'false', 'id': 'own', 'name': 'New'}
+    request(200, 'POST', '/ui/templates/save', other, form=True)
+    assert request(200, 'GET', api + '/own') == {'id': 'own', 'name': 'New', 'description': '', 'isBuiltIn': False,
+                                                 'files': stored}
+    request(200, 'POST', '/ui/templates/save', {**other, 'replaceFiles': 'true'}, form=True)
+    assert request(200, 'GET', api + '/own')['files']['source/app.d'] == ''
+    request(200, 'POST', '/ui/templates/remove', {**form, 'id': 'own'}, form=True)
+    request(409, 'DELETE', api + '/console')
+    request(200, 'DELETE', api + '/mine')
+    request(404, 'GET', api + '/mine')
+    assert len(request(200, 'GET', api)) == count
+
+
+def test_recipes():
+    api = '/api/v1/recipes'
+    result = request(200, 'POST', api, project(format='sdl'))
+    assert result['file'] == 'dub.sdl' and 'name "demo"' in result['content'], result
+    converted = {**{path: text for path, text in files.items() if path != 'dub.json'}, 'dub.sdl': result['content']}
+    back = request(200, 'POST', api, {'name': 'demo', 'files': converted, 'format': 'json'})
+    assert back['file'] == 'dub.json' and json.loads(back['content']) == json.loads(files['dub.json']), back
+    request(409, 'POST', api, project(format='json'))
+    request(400, 'POST', api, project(format='xml'))
+    error = request(400, 'POST', api, {'name': 'demo', 'files': {**converted, 'dub.sdl': 'name "x'}, 'format': 'json'})
+    assert 'dub.sdl' in error['error'], error
+    return converted
+
+
 def test_analysis():
     report = request(200, 'POST', '/api/v1/analysis', project())
     modules = {item['name']: item for item in report['modules']}
@@ -145,6 +215,16 @@ def test_compiler(compiler):
     result = build('run', arguments=['a b', '$(id)'], input='Welt\n')
     assert result['program']['exitCode'] == 0, result
     assert result['program']['output'] == 'Hallo Welt\n["a b", "$(id)"]\n9\n', result
+    # Every template works, and so does a recipe in SDLang
+    for template in ('console', 'layered'):
+        created = request(200, 'POST', f'/api/v1/templates/{template}/projects', {'name': 'from-template'})
+        for action in ('run', 'test'):
+            result = request(200, 'POST', '/api/v1/builds', {**created, 'compiler': compiler, 'action': action})
+            assert result['build']['exitCode'] == 0, result
+            assert action == 'test' or result['program']['output'].startswith('Hallo UIM!'), result
+    result = request(200, 'POST', '/api/v1/builds',
+                     {'name': 'demo-sdl', 'files': test_recipes(), 'compiler': compiler, 'action': 'compile'})
+    assert result['build']['exitCode'] == 0, result
     result = build('test')
     assert result['build']['exitCode'] == 0 and result['program'] is None, result
     result = build('compile', mode='release')
@@ -228,6 +308,9 @@ with tempfile.TemporaryDirectory() as work:
         else:
             raise TimeoutError('server did not start')
         test_languages()
+        test_snippets()
+        test_templates()
+        test_recipes()
         test_analysis()
         test_documentation()
         test_configured_compiler()

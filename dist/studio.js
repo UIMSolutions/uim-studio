@@ -189,7 +189,7 @@ function modal(title,placeholder,submit){
   $('dialog b').textContent=title;body.replaceChildren();
   const field=document.createElement('input');field.placeholder=placeholder;field.required=true;field.maxLength=120;
   field.oninput=()=>field.setCustomValidity('');body.append(field);
-  $('form').onsubmit=e=>{e.preventDefault();const error=submit(field.value.trim());if(error){field.setCustomValidity(error);field.reportValidity()}};
+  $('dialog form').onsubmit=e=>{e.preventDefault();const error=submit(field.value.trim());if(error){field.setCustomValidity(error);field.reportValidity()}};
   dialog.showModal();return field;
 }
 function confirmButton(label){const b=button(body,label,null);b.type='submit';b.className='primary'}

@@ -42,7 +42,7 @@ function enableSnippets(editor, find) {
   function insert(source, from = editor.getCursor('from'), to = editor.getCursor('to')) {
     finish();
     const doc = editor.getDoc(), indent = doc.getLine(from.line).slice(0, from.ch).match(/^\s*/)[0];
-    const {text, stops} = parseSnippet(source.replaceAll('\n', '\n' + indent));
+    const {text, stops} = parseSnippet(source.replace(/\n(?!\n)/g, '\n' + indent));
     editor.operation(() => {
       doc.replaceRange(text, from, to);
       const start = doc.indexFromPos(from);

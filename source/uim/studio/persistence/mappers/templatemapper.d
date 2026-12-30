@@ -21,6 +21,6 @@ Template fromRecord(string record) {
 }
 
 unittest {
-    const item = Template("a", "A", "Ä", ["dub.json": "{\"name\":\"{{name}}\"}\n", "source/app.d": ""]);
+    auto item = Template("a", "A", "Ä", ["dub.json": "{\"name\":\"{{name}}\"}\n", "source/app.d": ""]);
     assert(fromRecord(toRecord(item)) == item);
 }

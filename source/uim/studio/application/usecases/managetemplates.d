@@ -82,7 +82,7 @@ unittest {
     auto templates = new ManageTemplates(new MemoryTemplates);
     foreach (recipe; [["dub.json", `{"targetType":"library","name" : "my-app"}`],
         ["dub.sdl", "targetType \"library\"\nname \"my-app\"\n"]]) {
-        const project = Project("my-app", [recipe[0]: recipe[1], "source/app.d": "my-app"]);
+        auto project = Project("my-app", [recipe[0]: recipe[1], "source/app.d": "my-app"]);
         auto files = ManageTemplates.filesOf(project);
         assert(files[recipe[0]].canFind("{{name}}") && files["source/app.d"] == "my-app");
         templates.create(Template("mine", "Mine", "", files));
