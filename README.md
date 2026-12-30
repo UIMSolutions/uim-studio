@@ -1,4 +1,6 @@
-# UIM Studio 0.1.0 – Web-Prototyp
+# UIM Studio – 0.2.0 in Entwicklung
+
+## Statischer Browserbetrieb
 
 Im entpackten Ordner lokal starten und http://127.0.0.1:8080 öffnen.
 
@@ -28,3 +30,26 @@ Manueller Browsertest mit einem separaten Profil
 3. Das x entfernen und die leere Problemliste prüfen.
 4. Ein zweites Projekt erstellen, eine Datei unter source/domain anlegen und per Projektsuche öffnen.
 5. ZIP exportieren und den Inhalt mit dem Projekt vergleichen.
+
+## Lokaler Server für Linux
+
+Im Projektverzeichnis mit LDC oder DMD und DUB starten. Die erste Auflösung benötigt Netzwerkzugriff oder einen befüllten DUB-Cache. Die mitgelieferte Versionsauswahl verwendet UIM Foundation 0.3.0 für die Workspace-ID, UIM Framework 26.12.4 für HTTP-Statuscodes und vibe.d 0.10.7.
+
+    dub build --compiler=ldc2
+    dub test --compiler=ldc2
+    python3 tests/snapshot_api.py
+    ./bin/uim-studio
+
+Nur http://127.0.0.1:8787 verwenden. Über das Datenbank-Symbol oben ein Projekt ausdrücklich sichern. Jede Sicherung braucht einen freien Namen. Eine vorhandene Sicherung lässt sich als neues Browserprojekt öffnen. Bei Namenskonflikten erhält das Projekt einen numerischen Suffix. Browserdaten sind je Ursprung getrennt. Die private Webversion und andere Ports sehen die Daten dieses Ursprungs nicht.
+
+Der Server speichert je Sicherung ein JSON-Objekt unter data/snapshots außerhalb von dist. Dateinamen im Objekt sind nur Schlüssel. Das Dateisystem muss Hardlinks unterstützen. Das Datenverzeichnis gehört in ein privates Arbeitsverzeichnis. Nur für einen einzelnen Benutzer auf einem vertrauenswürdigen Rechner vorgesehen. Lokale Prozesse können auf die API zugreifen. Keine Benutzeranmeldung, Verschlüsselung oder Gesamtquote. Keine Portweiterleitung und kein öffentlicher Betrieb.
+
+| Aufruf | Ergebnis |
+| --- | --- |
+| GET /api/v1/snapshots/ | Liste der Namen |
+| POST /api/v1/snapshots/{name} | 201 angelegt, 409 belegt, 400 ungültig |
+| GET /api/v1/snapshots/{name} | Projektdateien oder 404 |
+
+Alle API-Aufrufe benötigen den Header X-UIM-Studio mit dem Wert 1. POST erwartet application/json mit relativen Pfaden und Textinhalten. Maximal 256 Dateien und 1 MiB pro Sicherung einschließlich JSON. dub.json und source/app.d sind erforderlich. Auch unfertige Dateien können gesichert werden.
+
+Die Präsentationsschicht ruft Workspaces über den lokalen HTTP-Adapter auf. Der Anwendungsdienst nutzt den Port SnapshotStore. DiskSnapshots implementiert ihn. Eine spätere Anbindung von uim-developer soll in einem getrennten Prozess erfolgen. Diese Version führt keine Build- oder CLI-Befehle aus.
