@@ -3,6 +3,7 @@ module uim.studio.presentation.web.controller;
 import std.algorithm : canFind, filter, map, splitter;
 import std.array : array, split;
 import std.file : readText;
+import std.path : buildPath;
 import std.string : lineSplitter, replace, strip, toLower;
 import uim.studio.application.dtos.project;
 import uim.studio.application.services.markdownrenderer;
@@ -17,6 +18,7 @@ import uim.studio.domain.exceptions.errors;
 import uim.studio.domain.types.debugging;
 import uim.studio.domain.types.recipe : recipeFile;
 import uim.studio.domain.types.toolchain;
+import uim.studio.infrastructure.configuration.settings : resourceDirectory;
 import uim.studio.presentation.http.errors;
 import uim.studio.presentation.http.input;
 import uim.web.http.status : HttpStatus;
@@ -62,7 +64,7 @@ final class WebController {
     /// The same page works without a server, see README. This attribute enables the server tools.
     private void showStudio(HTTPServerRequest request, HTTPServerResponse response) {
         response.headers["Cache-Control"] = "no-cache";
-        response.writeBody(readText("dist/index.html").replace("<html ", "<html data-server "),
+        response.writeBody(readText(buildPath(resourceDirectory, "index.html")).replace("<html ", "<html data-server "),
             "text/html; charset=utf-8");
     }
 
@@ -205,17 +207,19 @@ final class WebController {
         auto compilers = container.builder.forProject(project);
         const recipe = recipeFile(project.files);
         const canDebug = container.builder.canDebug;
+        const protection = container.sandbox.protection;
         string selected = request.form.get("compiler", "");
         if (!compilers.canFind!(item => item.isAvailable && item.compiler.id == selected)) {
             selected = null;
             foreach (item; compilers)
                 if (item.isAvailable && !selected.length) selected = item.compiler.id;
         }
-        response.render!("fragments/build.dt", compilers, selected, canDebug, recipe);
+        response.render!("fragments/build.dt", compilers, selected, canDebug, recipe, protection);
     }
 
     private static ProgramInput inputOf(HTTPServerRequest request) {
-        return ProgramInput(lines(request.form.get("arguments", "")), request.form.get("input", ""));
+        return ProgramInput(lines(request.form.get("arguments", "")), request.form.get("input", ""),
+            request.form.get("access", "") == "true");
     }
 
     private void build(HTTPServerRequest request, HTTPServerResponse response) {
@@ -228,7 +232,8 @@ final class WebController {
         auto compilers = container.builder.forProject(projectOf(request)).filter!(item => item.isAvailable).array;
         const runs = container.measurer.defaultRuns;
         const maxRuns = container.measurer.maxRuns;
-        response.render!("fragments/performance.dt", compilers, runs, maxRuns);
+        const protection = container.sandbox.protection;
+        response.render!("fragments/performance.dt", compilers, runs, maxRuns, protection);
     }
 
     private void benchmark(HTTPServerRequest request, HTTPServerResponse response) {

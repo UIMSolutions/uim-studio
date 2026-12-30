@@ -54,7 +54,7 @@ final class GdbDebugger : Debugger {
         session.root = sandbox.sourcePath(directory) ~ "/";
         session.outputFile = buildPath(directory.source, outputName);
         session.pipes = sandbox.start(directory,
-            ["gdb", "-q", "-nx", "--interpreter=mi3", "--args", program] ~ input.arguments);
+            ["gdb", "-q", "-nx", "--interpreter=mi3", "--args", program] ~ input.arguments, input.usesAccess);
         scope(failure) session.close();
         session.listen();
         session.touch();

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.UIMSolutions.UIMStudio</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>UIM Studio</name>
+  <summary>Write, build, debug and measure D programs</summary>
+  <summary xml:lang="de">D-Programme schreiben, bauen, debuggen und messen</summary>
+  <developer id="io.github.uimsolutions">
+    <name>UIM Solutions</name>
+  </developer>
+  <description>
+    <p>UIM Studio is a small development environment for the D programming language. It includes the LDC compiler, a debugger, benchmarks, profiling, code analysis and documentation.</p>
+    <p xml:lang="de">UIM Studio ist eine kleine Entwicklungsumgebung für die Programmiersprache D. Sie enthält den Compiler LDC, einen Debugger, Benchmarks, Profiling, Codeanalyse und Dokumentation.</p>
+    <p>Programs run in a sandbox without access to the network and to personal files.</p>
+    <p xml:lang="de">Programme laufen in einer Sandbox ohne Zugriff auf das Netzwerk und auf persönliche Dateien.</p>
+  </description>
+  <launchable type="desktop-id">io.github.UIMSolutions.UIMStudio.desktop</launchable>
+  <url type="homepage">https://github.com/UIMSolutions/uim-studio</url>
+  <url type="bugtracker">https://github.com/UIMSolutions/uim-studio/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.2.0" date="2026-12-30"/>
+  </releases>
+</component>

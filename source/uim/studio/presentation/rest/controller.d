@@ -51,6 +51,7 @@ final class RestController {
         router.post(prefix ~ "/templates/:id/projects", guarded(&instantiateTemplate));
         router.post(prefix ~ "/recipes", guarded(&convertRecipe));
         router.get(prefix ~ "/compilers", guarded(&listCompilers));
+        router.get(prefix ~ "/sandbox", guarded(&showSandbox));
         router.post(prefix ~ "/builds", guarded(&build));
         router.post(prefix ~ "/benchmarks", guarded(&benchmark));
         router.post(prefix ~ "/profiles", guarded(&profile));
@@ -106,6 +107,11 @@ final class RestController {
 
     private static string[] texts(JSONValue json, string key) {
         return key in json ? json[key].array.map!(item => item.str).array : null;
+    }
+
+    private static ProgramInput inputOf(JSONValue json) {
+        return ProgramInput(texts(json, "arguments"), text(json, "input"),
+            "access" in json ? json["access"].boolean : false);
     }
 
     private static Project projectOf(JSONValue json) {
@@ -241,11 +247,15 @@ final class RestController {
         send(response, JSONValue(container.builder.list.map!(item => toJson(item)).array));
     }
 
+    private void showSandbox(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, toJson(container.sandbox.protection));
+    }
+
     private void build(HTTPServerRequest request, HTTPServerResponse response) {
         auto json = readObject(request);
         send(response, toJson(container.builder.execute(projectOf(json), text(json, "compiler"),
             parseAction(text(json, "action")), parseMode(text(json, "mode")),
-            ProgramInput(texts(json, "arguments"), text(json, "input")))));
+            inputOf(json))));
     }
 
     private void benchmark(HTTPServerRequest request, HTTPServerResponse response) {
@@ -255,13 +265,13 @@ final class RestController {
         const runs = wanted < 0 || wanted > uint.max ? 0 : cast(uint) wanted;
         send(response, JSONValue(container.measurer.benchmark(projectOf(json), texts(json, "compilers"),
             ("mode" in json) ? parseMode(text(json, "mode")) : BuildMode.release,
-            ProgramInput(texts(json, "arguments"), text(json, "input")), runs).map!(item => toJson(item)).array));
+            inputOf(json), runs).map!(item => toJson(item)).array));
     }
 
     private void profile(HTTPServerRequest request, HTTPServerResponse response) {
         auto json = readObject(request);
         send(response, toJson(container.measurer.profile(projectOf(json), text(json, "compiler"),
-            parseProfileKind(text(json, "kind")), ProgramInput(texts(json, "arguments"), text(json, "input")),
+            parseProfileKind(text(json, "kind")), inputOf(json),
             { yieldSafely(); })));
     }
 
@@ -269,7 +279,7 @@ final class RestController {
         auto json = readObject(request);
         BuildResult build;
         auto state = container.builder.startDebugging(projectOf(json), text(json, "compiler"),
-            ProgramInput(texts(json, "arguments"), text(json, "input")),
+            inputOf(json),
             parseBreakpoints(texts(json, "breakpoints")), build);
         if (state.session.length) send(response, toJson(state), HttpStatus.Created);
         else send(response, toJson(build), HttpStatus.UnprocessableContent);

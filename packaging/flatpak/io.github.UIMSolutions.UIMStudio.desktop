@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=UIM Studio
+GenericName=D IDE
+GenericName[de]=Entwicklungsumgebung für D
+Comment=Write, build, debug and measure D programs
+Comment[de]=D-Programme schreiben, bauen, debuggen und messen
+Exec=uim-studio-desktop
+Icon=io.github.UIMSolutions.UIMStudio
+Terminal=false
+Categories=Development;IDE;
+Keywords=dlang;dub;compiler;debugger;
+StartupWMClass=io.github.UIMSolutions.UIMStudio

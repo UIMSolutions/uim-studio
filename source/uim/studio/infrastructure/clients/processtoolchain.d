@@ -81,7 +81,8 @@ rm -f "$input"`;
 
     CommandResult run(BuildJob job, ProgramInput input) {
         auto directory = directoryOf(job.project);
-        return sandbox.run(directory, programOf(job) ~ input.arguments, input.standardInput, runTimeout);
+        return sandbox.run(directory, programOf(job) ~ input.arguments, input.standardInput, runTimeout,
+            input.usesAccess);
     }
 
     Measurement measure(BuildJob job, ProgramInput input, uint runs) {
@@ -90,7 +91,7 @@ rm -f "$input"`;
         // Unlike the end of the shell, this also ends the program if there is no sandbox
         const limit = ["timeout", "--signal=KILL", buildTimeout.to!string];
         const result = sandbox.run(directoryOf(job.project), limit ~ ["bash", "-c", measureScript, "measure", runs.to!string]
-            ~ programOf(job) ~ input.arguments, input.standardInput, buildTimeout + 5);
+            ~ programOf(job) ~ input.arguments, input.standardInput, buildTimeout + 5, input.usesAccess);
         Measurement measurement;
         foreach (line; result.output.lineSplitter) {
             const parts = line.split(' ');

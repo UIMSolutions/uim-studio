@@ -1,12 +1,15 @@
 module uim.studio.infrastructure.configuration.settings;
 
+import std.ascii : isAlphaNum;
 import std.algorithm : all, canFind, filter, startsWith;
 import std.array : array, split;
 import std.conv : ConvException, to;
 import std.exception : enforce;
-import std.file : exists, readText;
+import std.file : exists, readText, thisExePath;
 import std.json;
+import std.path : absolutePath, buildNormalizedPath, buildPath, dirName, expandTilde;
 import uim.studio.domain.exceptions.errors;
+import uim.studio.domain.types.access;
 import uim.studio.domain.types.toolchain;
 import uim.studio.domain.types.workspace : validName;
 
@@ -22,10 +25,14 @@ struct Settings {
     ushort port = 8787;
     string tlsCertificate;
     string tlsKey;
+    string token;                /// Secret that clients need. Empty if everything on this computer has access
     StorageKind storage = StorageKind.filesystem;
     string storagePath = "data";
     SandboxKind sandbox = SandboxKind.required;
     string mounts;               /// Further directories with compilers, separated by colons
+    bool network;                /// Whether programs may use the network on request
+    string readable;             /// Directories for programs on request, separated by colons
+    string writable;
     uint buildTimeout = 120;     /// In seconds
     uint runTimeout = 10;
     string logLevel = "info";
@@ -39,7 +46,18 @@ struct Settings {
     /// Expected Host header.
     string host() const { return "127.0.0.1:" ~ port.to!string; }
 
-    string[] mountedDirectories() const { return mounts.split(":").filter!(path => path.length > 0).array; }
+    string[] mountedDirectories() const { return directories(mounts); }
+
+    /// Resources for programs that ask for them.
+    Access access() const { return Access(network, directories(readable), directories(writable)); }
+
+    /// Address for the browser, which stores the token as a cookie.
+    string entrance() const { return origin ~ (token.length ? "/?token=" ~ token : ""); }
+
+    private static string[] directories(string text) {
+        import std.algorithm : map;
+        return text.split(":").filter!(path => path.length > 0).map!(path => expandTilde(path)).array;
+    }
 
     /// Assign a value by its name in the configuration file.
     void set(string key, string value) {
@@ -48,6 +66,10 @@ struct Settings {
                 case "server.port": port = value.to!ushort; break;
                 case "server.tlsCertificate": tlsCertificate = value; break;
                 case "server.tlsKey": tlsKey = value; break;
+                case "server.token": token = value; break;
+                case "access.network": network = value.to!bool; break;
+                case "access.read": readable = value; break;
+                case "access.write": writable = value; break;
                 case "storage.type": storage = value.to!StorageKind; break;
                 case "storage.path": storagePath = value; break;
                 case "build.sandbox": sandbox = value.to!SandboxKind; break;
@@ -62,12 +84,27 @@ struct Settings {
         }
     }
 
-    void validate() const {
+    /// Params:
+    ///   file = path of the configuration, or empty
+    void validate(string file = null) const {
         enforce!ValidationException((tlsCertificate.length > 0) == (tlsKey.length > 0),
             "server.tlsCertificate and server.tlsKey have to be set together");
         enforce!ValidationException(port > 0 && storagePath.length, "server.port and storage.path must not be empty");
         enforce!ValidationException(mountedDirectories.all!(path => path.startsWith("/") && path != "/"),
             "build.mounts needs absolute paths of directories");
+        enforce!ValidationException(!token.length || (token.length >= 16 && token.all!(c => isAlphaNum(c) || c == '-')),
+            "server.token needs at least 16 letters, digits or hyphens");
+        foreach (path; access.readable ~ access.writable) {
+            enforce!ValidationException(path.startsWith("/") && path == buildNormalizedPath(path),
+                "access.read and access.write need absolute paths without a slash at the end");
+            foreach (reserved; ["/usr", "/etc", "/proc", "/dev", "/sys", "/app", "/work", "/home/studio"])
+                enforce!ValidationException(!overlaps(path, reserved), path ~ " cannot be made accessible");
+            // Programs must not read other projects or give themselves more access
+            enforce!ValidationException(!overlaps(path, storagePath.absolutePath.buildNormalizedPath),
+                path ~ " cannot be made accessible, because it overlaps with storage.path");
+            enforce!ValidationException(!file.length || !overlaps(path, file.absolutePath.buildNormalizedPath),
+                path ~ " cannot be made accessible, because it contains the configuration");
+        }
         enforce!ValidationException(buildTimeout >= 1 && buildTimeout <= 3600 && runTimeout >= 1 && runTimeout <= 3600,
             "Timeouts have to be between 1 and 3600 seconds");
         enforce!ValidationException(["debug", "info", "warn", "error"].canFind(logLevel),
@@ -82,11 +119,36 @@ struct Settings {
     }
 }
 
+private bool overlaps(string a, string b) @safe pure {
+    return a == "/" || b == "/" || a == b || a.startsWith(b ~ "/") || b.startsWith(a ~ "/");
+}
+
+/// Directory with the files for the browser: of an installation, or of the source code.
+string resourceDirectory() {
+    const prefix = thisExePath.dirName.dirName;
+    foreach (path; [buildPath(prefix, "share/uim-studio/dist"), "dist", buildPath(prefix, "dist")])
+        if (exists(buildPath(path, "index.html"))) return path;
+    throw new ValidationException("The directory dist with the user interface is missing");
+}
+
+private string randomToken() {
+    import std.digest : toHexString;
+    import std.stdio : File;
+
+    ubyte[32] bytes;
+    File("/dev/urandom", "rb").rawRead(bytes[]);
+    return bytes.toHexString.idup;
+}
+
 /// Environment variables and the settings they override.
 immutable string[2][] environmentVariables = [
     ["STUDIO_PORT", "server.port"],
     ["STUDIO_TLS_CERTIFICATE", "server.tlsCertificate"],
     ["STUDIO_TLS_KEY", "server.tlsKey"],
+    ["STUDIO_TOKEN", "server.token"],
+    ["STUDIO_ACCESS_NETWORK", "access.network"],
+    ["STUDIO_ACCESS_READ", "access.read"],
+    ["STUDIO_ACCESS_WRITE", "access.write"],
     ["STUDIO_STORAGE", "storage.type"],
     ["STUDIO_STORAGE_PATH", "storage.path"],
     ["STUDIO_SANDBOX", "build.sandbox"],
@@ -100,10 +162,18 @@ immutable string[2][] environmentVariables = [
 /// Params:
 ///   file = JSON file. If empty, the default file is used when it exists.
 ///   environment = environment variables
-Settings loadSettings(string file, const string[string] environment) {
+///   isDesktop = use the directories of the user and always require a token
+Settings loadSettings(string file, const string[string] environment, bool isDesktop = false) {
     Settings settings;
+    if (isDesktop) {
+        // Browsers keep projects by address, so the port must not change between starts
+        settings.port = 8788;
+        settings.storagePath = buildPath(environment.get("XDG_DATA_HOME", expandTilde("~/.local/share")), "uim-studio");
+        const path = buildPath(environment.get("XDG_CONFIG_HOME", expandTilde("~/.config")), "uim-studio/config.json");
+        if (!file.length && exists(path)) file = path;
+    }
     settings.compilers = defaultCompilers;
-    if (!file.length && exists(defaultConfigurationFile)) file = defaultConfigurationFile;
+    if (!isDesktop && !file.length && exists(defaultConfigurationFile)) file = defaultConfigurationFile;
     if (file.length) {
         try settings.apply(null, parseJSON(readText(file)));
         catch (JSONException error)
@@ -111,7 +181,10 @@ Settings loadSettings(string file, const string[string] environment) {
     }
     foreach (variable; environmentVariables)
         if (auto value = variable[0] in environment) settings.set(variable[1], *value);
-    settings.validate();
+    // Programs with access to the network could use the API of the studio
+    if (settings.token == "auto" || (!settings.token.length && (isDesktop || settings.network)))
+        settings.token = randomToken();
+    settings.validate(file);
     return settings;
 }
 
@@ -152,6 +225,17 @@ unittest {
     assertThrown!ValidationException(loadSettings(null, ["STUDIO_PORT": "x"]));
     assertThrown!ValidationException(loadSettings(null, ["STUDIO_TLS_KEY": "key.pem"]));
     assertThrown!ValidationException(loadSettings(null, ["STUDIO_BUILD_MOUNTS": "opt"]));
+
+    assert(!settings.token.length && settings.access.isEmpty && settings.entrance == settings.origin);
+    settings = loadSettings(null, ["STUDIO_ACCESS_NETWORK": "true", "STUDIO_ACCESS_READ": "/srv/a:/srv/b"]);
+    assert(settings.access.network && settings.access.readable == ["/srv/a", "/srv/b"] && settings.token.length == 64);
+    foreach (path; ["/", "srv", "/usr/lib", "/srv/", "/srv/../etc", "/srv/studio", "/srv/studio/data/builds"])
+        assertThrown!ValidationException(
+            loadSettings(null, ["STUDIO_ACCESS_WRITE": path, "STUDIO_STORAGE_PATH": "/srv/studio/data"]));
+    assertThrown!ValidationException(loadSettings(null, ["STUDIO_TOKEN": "short"]));
+
+    const desktop = loadSettings(null, ["XDG_DATA_HOME": "/srv/data", "XDG_CONFIG_HOME": "/nonexistent"], true);
+    assert(desktop.storagePath == "/srv/data/uim-studio" && desktop.port == 8788 && desktop.token.length == 64);
 
     const compiler = readCompiler(parseJSON(
         `{"id":"gcc","name":"GCC","language":"c","executable":"gcc","build":["gcc","-g","-o","{output}","{sources}"]}`));

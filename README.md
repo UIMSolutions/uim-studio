@@ -73,25 +73,83 @@ Die Build-Ansicht wechselt zwischen dub.json und dub.sdl. DUB wandelt die Datei 
 
 Die gewählten Sprachen und der Compiler stehen in uim-studio.json im Projekt.
 
+## Desktop-Modus
+
+    ./bin/uim-studio --desktop
+
+Öffnet das Studio in einem eigenen Fenster, Schließen beendet auch den Server. Benötigt WebKitGTK 6.0 und GTK 4, unter Ubuntu das Paket libwebkitgtk-6.0-4. Der reine Serverbetrieb braucht beides nicht.
+
+- Daten liegen unter ~/.local/share/uim-studio, die optionale Konfiguration unter ~/.config/uim-studio/config.json.
+- Der Server nutzt Port 8788 und verlangt immer einen Zugangsschlüssel, der bei jedem Start neu entsteht. Projekte im Fenster sind getrennt von denen im Browser. Ein anderer Port zeigt andere Projekte.
+- Das Fenster öffnet nur das Studio selbst, keine anderen Webseiten oder lokalen Dateien. Downloads fragen nach dem Speicherort.
+- Je Datenverzeichnis läuft nur ein Fenster.
+
+### Flatpak
+
+Die App enthält LDC, DUB und gdb. Zum Bauen einmalig SDK und Erweiterungen installieren:
+
+    flatpak install --user flathub org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.ldc//26.08 org.freedesktop.Sdk.Extension.llvm22//26.08
+
+Danach im Ordner packaging/flatpak bauen und starten:
+
+    flatpak-builder --user --install --force-clean build-dir io.github.UIMSolutions.UIMStudio.yml
+    flatpak run io.github.UIMSolutions.UIMStudio
+
+Eine Datei zum Weitergeben erzeugen. Beim Installieren lädt Flatpak die Laufzeitumgebung von Flathub.
+
+    flatpak-builder --force-clean --repo=repo build-dir io.github.UIMSolutions.UIMStudio.yml
+    flatpak build-bundle repo uim-studio.flatpak io.github.UIMSolutions.UIMStudio --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+    flatpak install --user uim-studio.flatpak
+
+Nach Änderungen an dub.selections.json die Quellenliste mit python3 update-dub-sources.py erneuern.
+
+Die App hat keinen Zugriff auf Netzwerk und Dateien. Daten und Konfiguration liegen unter ~/.var/app/io.github.UIMSolutions.UIMStudio in data/uim-studio und config/uim-studio/config.json. Weitere Rechte vergibst du selbst:
+
+| Zweck | Befehl |
+| --- | --- |
+| Lokale DUB-Pakete verwenden | flatpak override --user --filesystem=~/.dub/packages:ro io.github.UIMSolutions.UIMStudio |
+| Ordner freigeben, zusätzlich zu access.read | flatpak override --user --filesystem=~/Daten:ro io.github.UIMSolutions.UIMStudio |
+| Netzwerk, zusätzlich zu access.network | flatpak override --user --share=network io.github.UIMSolutions.UIMStudio |
+| Auf den Debugger verzichten | flatpak override --user --disallow=devel io.github.UIMSolutions.UIMStudio |
+| DMD ergänzen | flatpak install --user flathub org.freedesktop.Sdk.Extension.dmd//26.08 |
+
 ## Isolierung
 
-Compiler, Programme und Debugger laufen in Bubblewrap ohne Netzwerk und ohne Zugriff auf das Benutzerverzeichnis. Erforderlich sind /usr/bin/bwrap und /usr/bin/prlimit, zum Debuggen zusätzlich gdb. Sichtbar sind /usr, die Verzeichnisse aus build.mounts und lesend ~/.dub/packages. DUB lädt nichts nach. Abhängigkeiten vorher mit dub fetch holen.
+Compiler, Programme und Debugger laufen in Bubblewrap ohne Netzwerk und ohne Zugriff auf das Benutzerverzeichnis. In der Flatpak-App übernimmt das Flatpak-Portal diese Aufgabe. Erforderlich sind /usr/bin/bwrap und /usr/bin/prlimit, zum Debuggen zusätzlich gdb. Sichtbar sind /usr, die Verzeichnisse aus build.mounts und lesend ~/.dub/packages. DUB lädt nichts nach. Abhängigkeiten vorher mit dub fetch holen.
 
 Grenzen je Befehl sind 8 GiB Adressraum, 512 MiB je Datei, 256 KiB Ausgabe und die eingestellten Laufzeiten. Es läuft immer nur ein Vorgang gleichzeitig.
 
 Mit STUDIO_SANDBOX=off laufen Compiler und Programme mit allen Rechten des Benutzers. Nur für eigenen Code verwenden.
 
+### Freigaben
+
+Programme bekommen nur, was in der Konfiguration unter access steht und beim Start mit „Freigaben für diesen Start verwenden“ eingeschaltet wird. Das gilt für Starten, Debuggen, Benchmarks und Profile, nicht für Compiler und Tests. Projekte und Vorlagen können keine Freigaben erteilen.
+
+    "access": {"network": false, "read": "~/Daten", "write": "/srv/ausgabe"}
+
+Mehrere Ordner trennt ein Doppelpunkt. Im Programm haben sie denselben Pfad. Systemordner, das Datenverzeichnis des Studios und seine Konfiguration lassen sich nicht freigeben.
+
+Das Netzwerk umfasst auch Dienste auf diesem Rechner und abstrakte Sockets, unter X11 möglicherweise die grafische Oberfläche. Deshalb verlangt der Server dann einen Zugangsschlüssel.
+
+### Zugangsschlüssel
+
+Ohne Schlüssel erreichen alle Programme und Benutzer dieses Rechners den Server. Mit STUDIO_TOKEN=auto erzeugt jeder Start einen neuen und zeigt die vollständige Adresse an. Ein eigener Schlüssel braucht mindestens 16 Buchstaben, Ziffern oder Bindestriche. Skripte senden ihn im Header Authorization: Bearer.
+
 Unter Ubuntu ab 23.10 kann AppArmor Bubblewrap blockieren. Dann ein AppArmor-Profil für /usr/bin/bwrap einrichten.
 
 ## Konfiguration
 
-Der Server liest config/default.json oder die Datei aus STUDIO_CONFIG. Umgebungsvariablen haben Vorrang.
+Der Server liest config/default.json oder die Datei aus STUDIO_CONFIG, im Desktop-Modus stattdessen die Konfiguration des Benutzers. Umgebungsvariablen haben Vorrang.
 
 | Einstellung | Umgebungsvariable | Standard |
 | --- | --- | --- |
 | server.port | STUDIO_PORT | 8787 |
 | server.tlsCertificate | STUDIO_TLS_CERTIFICATE | leer |
 | server.tlsKey | STUDIO_TLS_KEY | leer |
+| server.token | STUDIO_TOKEN | leer, sonst auto oder eigener Schlüssel |
+| access.network | STUDIO_ACCESS_NETWORK | false |
+| access.read | STUDIO_ACCESS_READ | leer, Ordner mit Doppelpunkt getrennt |
+| access.write | STUDIO_ACCESS_WRITE | leer, Ordner mit Doppelpunkt getrennt |
 | storage.type | STUDIO_STORAGE | filesystem, sonst memory |
 | storage.path | STUDIO_STORAGE_PATH | data |
 | build.sandbox | STUDIO_SANDBOX | required, sonst off |
@@ -127,6 +185,7 @@ Platzhalter sind {executable}, {mode}, {output} und {sources}. Ein optionaler Be
 | POST /api/v1/templates/{id}/projects | Dateien eines neuen Projekts für den Namen in name |
 | POST /api/v1/recipes | Umgewandelte Paketbeschreibung, 409 bei gleichem Format |
 | GET /api/v1/compilers | Compiler mit Verfügbarkeit und Version |
+| GET /api/v1/sandbox | Art der Isolierung und Freigaben |
 | POST /api/v1/builds | Ergebnis von Build und Programm mit Diagnosen |
 | POST /api/v1/benchmarks | Messwerte in Mikrosekunden je Compiler |
 | POST /api/v1/profiles | Teuerste Funktionen, 400 wenn der Compiler kein Profil liefert |
@@ -154,6 +213,7 @@ Builds, Benchmarks, Profile, Debugger, Analyse, Dokumentation und recipes erwart
 | arguments | builds, benchmarks, profiles, debug | Liste von Programmargumenten |
 | input | builds, benchmarks, profiles, debug | Standardeingabe, höchstens 64 KiB |
 | format | recipes | Zielformat json oder sdl |
+| access | builds, benchmarks, profiles, debug | true verwendet die Freigaben |
 | breakpoints | debug | Liste wie source/app.d:12 |
 
 Befehle des Debuggers sind next, step, finish, continue, pause und stop.

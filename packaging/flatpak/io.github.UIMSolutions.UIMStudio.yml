@@ -1,0 +1,79 @@
+# Build and install for the current user, see README.md:
+#   flatpak-builder --user --install --force-clean build-dir io.github.UIMSolutions.UIMStudio.yml
+id: io.github.UIMSolutions.UIMStudio
+# The SDK is also the runtime, because the studio needs a linker and a debugger
+runtime: org.gnome.Sdk
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.ldc
+  - org.freedesktop.Sdk.Extension.llvm22
+command: uim-studio-desktop
+finish-args:
+  # No network, no files and no other services. Programs of the user run in a further sandbox.
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # The debugger needs ptrace. Remove this to give up debugging.
+  - --allow=devel
+modules:
+  - name: ldc
+    buildsystem: simple
+    build-options:
+      no-debuginfo: true
+      strip: false
+    build-commands:
+      - install -D -t /app/ldc/bin /usr/lib/sdk/ldc/bin/ldc2 /usr/lib/sdk/ldc/bin/dub
+      - cp -r /usr/lib/sdk/ldc/include /usr/lib/sdk/ldc/lib /usr/lib/sdk/ldc/etc /app/ldc/
+      - rm /app/ldc/etc/ldc2.conf/70-compiler-rt.conf
+      - sed -i 's:/usr/lib/sdk/ldc:/app/ldc:g' /app/ldc/etc/ldc2.conf/*.conf
+      # The LLVM of the runtime does not have all targets that LDC refers to
+      - install -D -t /app/ldc/llvm /usr/lib/sdk/llvm22/lib/libLLVM.so.22.1
+      - install -D ldc2.sh /app/bin/ldc2
+      - ln -s ../ldc/bin/dub /app/bin/dub
+      - mkdir -p /app/share/licenses/ldc && cp -r /usr/lib/sdk/ldc/share/licenses/* /usr/lib/sdk/llvm22/share/licenses/* /app/share/licenses/ldc/
+    sources:
+      - type: script
+        dest-filename: ldc2.sh
+        commands:
+          - LD_LIBRARY_PATH=/app/ldc/llvm exec /app/ldc/bin/ldc2 "$@"
+  - name: uim-studio
+    buildsystem: simple
+    build-options:
+      env:
+        HOME: /run/build/uim-studio
+    build-commands:
+      - for package in dub/*/*; do dub add-local "$package" "$(basename "$package")"; done
+      - dub build --compiler=ldc2 --build=release --skip-registry=all
+      - install -D bin/uim-studio /app/bin/uim-studio
+      - install -D uim-studio-desktop.sh /app/bin/uim-studio-desktop
+      - mkdir -p /app/share/uim-studio && cp -r dist /app/share/uim-studio/
+      - install -Dm644 -t /app/share/applications io.github.UIMSolutions.UIMStudio.desktop
+      - install -Dm644 -t /app/share/metainfo io.github.UIMSolutions.UIMStudio.metainfo.xml
+      - install -Dm644 -t /app/share/icons/hicolor/scalable/apps io.github.UIMSolutions.UIMStudio.svg
+    sources:
+      - type: dir
+        path: ../../source
+        dest: source
+      - type: dir
+        path: ../../views
+        dest: views
+      - type: dir
+        path: ../../dist
+        dest: dist
+      - type: file
+        path: ../../dub.sdl
+      - type: file
+        path: ../../dub.selections.json
+      - type: file
+        path: io.github.UIMSolutions.UIMStudio.desktop
+      - type: file
+        path: io.github.UIMSolutions.UIMStudio.metainfo.xml
+      - type: file
+        path: io.github.UIMSolutions.UIMStudio.svg
+      - type: script
+        dest-filename: uim-studio-desktop.sh
+        commands:
+          - exec uim-studio --desktop
+      - dub-sources.json

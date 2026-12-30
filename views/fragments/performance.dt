@@ -10,6 +10,7 @@ h2.tool-title Benchmarks und Profiling
       .col-6
         label.form-label(for="performance-input") Standardeingabe
         textarea#performance-input.form-control(name="input", rows="2")
+    include fragments/access
     h3.mt-3 Benchmark
     p.text-secondary Misst die Laufzeit des ganzen Programms. Die Ausgabe wird verworfen.
     .row.g-2.align-items-end

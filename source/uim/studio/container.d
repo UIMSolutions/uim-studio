@@ -29,6 +29,7 @@ final class Container {
     BuildProject builder;
     AnalyzeProject analyzer;
     MeasureProject measurer;
+    Sandbox sandbox;
 
     this(Settings settings) {
         this.settings = settings;
@@ -41,7 +42,7 @@ final class Container {
             : new FileSnippets(buildPath(settings.storagePath, "snippets")), languages);
         templates = new ManageTemplates(isMemory ? cast(TemplateStore) new MemoryTemplates
             : new FileTemplates(buildPath(settings.storagePath, "templates")));
-        auto sandbox = new Sandbox(settings.sandbox, settings.mountedDirectories);
+        sandbox = new Sandbox(settings.sandbox, settings.mountedDirectories, settings.access);
         // Compilers need real files, also if nothing else is stored
         auto toolchain = new ProcessToolchain(sandbox, buildPath(settings.storagePath, "builds"),
             settings.buildTimeout, settings.runTimeout);

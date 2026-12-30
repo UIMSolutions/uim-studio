@@ -2,6 +2,7 @@
 
 Needs dub, gcc, gdb, Bubblewrap and at least one D compiler. STUDIO_TEST_COMPILERS lists the
 compilers that must work, separated by commas. Default: all that the server can use.
+STUDIO_TEST_PROGRAM is the server to test, by default bin/uim-studio.
 """
 import html
 import http.client
@@ -15,12 +16,13 @@ import time
 from urllib.parse import urlencode
 
 root = Path(__file__).resolve().parents[1]
+program = os.environ.get('STUDIO_TEST_PROGRAM', root / 'bin/uim-studio')
 with socket.socket() as probe:
     probe.bind(('127.0.0.1', 0))
     port = probe.getsockname()[1]
 
 
-def request(status, method, path, body=None, form=False, extra=None):
+def request(status, method, path, body=None, form=False, extra=None, port=port):
     headers = {'X-UIM-Studio': '1',
                'Content-Type': 'application/x-www-form-urlencoded' if form else 'application/json'}
     headers.update(extra or {})
@@ -74,6 +76,12 @@ files = {
 }
 
 
+# Flatpak apps can only pass on the network that they have themselves
+ANY_NETWORK = None if Path('/.flatpak-info').exists() else 'network'
+
+SANDBOX = 'Flatpak-Portal' if Path('/.flatpak-info').exists() else 'Bubblewrap'
+
+
 def project(**changes):
     return {'name': 'demo', 'files': {**files, **changes.pop('files', {})}, **changes}
 
@@ -87,6 +95,8 @@ def test_guard():
     request(400, 'POST', '/api/v1/analysis', {'name': '../x', 'files': files})
     request(404, 'GET', '/api/v1/unknown')
     assert 'data-server' in request(200, 'GET', '/')
+    assert request(200, 'GET', '/api/v1/sandbox') == {'name': SANDBOX, 'isActive': True, 'network': False,
+                                                      'read': [], 'write': []}
 
 
 def test_languages():
@@ -267,6 +277,73 @@ void main() { Thread.sleep(100.msecs); }""")
         assert 'root' not in str(measure(400, 'profiles', compiler=compiler, kind=kind, code=link % name))
 
 
+ACCESS = """import std.exception, std.file, std.socket, std.stdio;
+void main(string[] args)
+{
+    foreach (path; args[1 .. 3])
+    {
+        writeln(collectException(readText(path ~ "/file")) is null ? "read" : "hidden");
+        writeln(collectException(std.file.write(path ~ "/new", "x")) is null ? "written" : "refused");
+    }
+    try { new TcpSocket(new InternetAddress("127.0.0.1", cast(ushort) %d)); writeln("network"); }
+    catch (Exception) writeln("offline");
+}
+"""
+
+
+def test_access(work, compiler):
+    """Programs get local resources only if the configuration and the request allow it."""
+    folders = [work / 'readable', work / 'writable']
+    for folder in folders:
+        folder.mkdir()
+        (folder / 'file').write_text('x')
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        other = probe.getsockname()[1]
+    token = 'secret-secret-secret'
+    env = {**os.environ, 'STUDIO_PORT': str(other), 'STUDIO_TOKEN': token, 'STUDIO_ACCESS_NETWORK': 'true',
+           'STUDIO_ACCESS_READ': str(folders[0]), 'STUDIO_ACCESS_WRITE': str(folders[1])}
+    server = subprocess.Popen([program], cwd=work, env=env)
+    try:
+        for attempt in range(60):
+            try:
+                request(401, 'GET', '/', port=other)
+                break
+            except ConnectionRefusedError:
+                time.sleep(.1)
+        for headers in ({}, {'Authorization': 'Bearer wrong'}, {'Authorization': 'Bearer ' + token[:-1] + 'x'},
+                        {'Cookie': f'uim-studio-{other}=wrong'}):
+            for path in ('/', '/studio.js', '/api/v1/sandbox'):
+                request(401, 'GET', path, extra=headers, port=other)
+        request(401, 'GET', '/?token=wrong', port=other)
+        conn = http.client.HTTPConnection('127.0.0.1', other)
+        conn.request('GET', '/?token=' + token)
+        response = conn.getresponse()
+        cookie = response.getheader('Set-Cookie')
+        assert response.status == 302 and response.getheader('Location').endswith('/'), response.status
+        assert 'HttpOnly' in cookie and 'SameSite=Strict' in cookie, cookie
+        conn.close()
+        assert 'data-server' in request(200, 'GET', '/', extra={'Cookie': cookie.split(';')[0]}, port=other)
+        bearer = {'Authorization': 'Bearer ' + token}
+        status = request(200, 'GET', '/api/v1/sandbox', extra=bearer, port=other)
+        assert status['isActive'] and status['network'] and status['read'] == [str(folders[0])], status
+
+        body = project(compiler=compiler, action='run', arguments=[str(folder) for folder in folders],
+                       files={'source/app.d': ACCESS % other})
+        for access, expected in ((False, ['hidden', 'refused', 'hidden', 'refused', 'offline']),
+                                 (True, ['read', 'refused', 'read', 'written', ANY_NETWORK])):
+            result = request(200, 'POST', '/api/v1/builds', {**body, 'access': access}, extra=bearer, port=other)
+            output = result['program']['output'].split()
+            assert output == expected or expected[-1] is None and output[:-1] == expected[:-1], result
+        assert (folders[1] / 'new').read_text() == 'x' and not (folders[0] / 'new').exists()
+    finally:
+        server.terminate()
+        server.wait(timeout=5)
+    # The own data must not become accessible
+    env['STUDIO_ACCESS_WRITE'] = str(work)
+    assert subprocess.run([program], cwd=work, env=env, stderr=subprocess.DEVNULL, timeout=10).returncode == 64
+
+
 def test_compiler(compiler):
     def build(action, **changes):
         return request(200, 'POST', '/api/v1/builds', project(compiler=compiler, action=action, **changes))
@@ -357,7 +434,7 @@ with tempfile.TemporaryDirectory() as work:
                                   'build': ['{executable}', '-g', '-o', '{output}', '{sources}']})
     Path(work, 'config').mkdir()
     Path(work, 'config/default.json').write_text(json.dumps(settings))
-    server = subprocess.Popen([root / 'bin/uim-studio'], cwd=work,
+    server = subprocess.Popen([program], cwd=work,
                               env={**os.environ, 'STUDIO_PORT': str(port), 'STUDIO_RUN_TIMEOUT': '2'})
     try:
         for attempt in range(60):
@@ -384,6 +461,7 @@ with tempfile.TemporaryDirectory() as work:
             assert available[name]['isAvailable'], available[name]
             test_compiler(name)
             print('ok', name, available[name]['details'])
+        test_access(Path(work), wanted[0])
         # The server has to stop although a program is being debugged
         request(201, 'POST', '/api/v1/debug', project(compiler=wanted[0], input='x'))
         assert server.poll() is None

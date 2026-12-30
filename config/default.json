@@ -2,7 +2,8 @@
     "server": {
         "port": 8787,
         "tlsCertificate": "",
-        "tlsKey": ""
+        "tlsKey": "",
+        "token": ""
     },
     "storage": {
         "type": "filesystem",
@@ -13,6 +14,11 @@
         "mounts": "",
         "buildTimeout": 120,
         "runTimeout": 10
+    },
+    "access": {
+        "network": false,
+        "read": "",
+        "write": ""
     },
     "logging": {
         "level": "info"
