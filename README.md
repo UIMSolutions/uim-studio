@@ -107,7 +107,7 @@ Benötigt WebKitGTK 6.0 und GTK 4, unter Ubuntu das Paket `libwebkitgtk-6.0-4`. 
 
 - Das Schließen des Fensters beendet auch den Server.
 - Daten liegen unter `~/.local/share/uim-studio`, die optionale Konfiguration unter `~/.config/uim-studio/config.json`.
-- Das Fenster öffnet nur das Studio selbst, keine anderen Webseiten oder lokalen Dateien. Downloads fragen nach dem Speicherort.
+- Das Fenster zeigt nur das Studio selbst, keine anderen Webseiten oder lokalen Dateien. Angeklickte Links ins Web öffnen sich im Browser. Downloads fragen nach dem Speicherort.
 - Je Datenverzeichnis läuft nur ein Fenster.
 
 #### Projekte in Ordnern
@@ -157,7 +157,7 @@ Die App hat keinen Zugriff auf Netzwerk und persönliche Dateien, außer auf Pro
 
 Repositorys lassen sich in jeder Betriebsart außer der statischen öffnen: oben auf den Projektnamen klicken und „Von GitHub öffnen …“ wählen. Öffentliche Repositorys sind ohne Anmeldung lesbar.
 
-Für private Repositorys und zum Schreiben ein Token im Profil (links in der Leiste) speichern. Auf GitHub unter Settings → Developer settings → Personal access tokens anlegen, am besten ein „Fine-grained token“ mit dem Recht „Contents: Read and write“ nur für die benötigten Repositorys. Benutzername und Passwort nimmt GitHub für Programme nicht an.
+Für private Repositorys und zum Schreiben ein Token im Profil (links in der Leiste) speichern. Auf GitHub unter Settings → Developer settings → Personal access tokens anlegen, am besten ein „Fine-grained token“ mit dem Recht „Contents: Read and write“ nur für die benötigten Repositorys. Bei Repositorys einer Organisation muss sie beim Token als „Resource owner“ gewählt sein. Wer Dateien unter `.github/workflows` ändert, braucht zusätzlich das Recht „Workflows“. Benutzername und Passwort nimmt GitHub für Programme nicht an.
 
 - Strg+S fragt nach einer Beschreibung und erzeugt einen Commit auf dem aktuellen oder einem neuen Branch. Pull Requests entstehen auf GitHub.
 - Neue Commits anderer erscheinen, wenn das Fenster wieder aktiv wird, höchstens einmal je Minute geprüft. Bei Änderungen an derselben Datei fragt das Studio vor dem Überschreiben. Ein Commit überschreibt nie die Historie.
@@ -182,18 +182,32 @@ Projekte werden oben über den Projektnamen angelegt, Dateien im Explorer mit ih
 | Verwaltung                     | Mandanten, Benutzer und Gruppen, nur für Admins                                                                            |
 | Profil                         | GitHub-Token, eigenes Passwort, Abmelden                                                                                    |
 
+Hilfe (F1) und Info stehen unten in der Leiste, auch im statischen Betrieb.
+
 Mitgelieferte Snippets, Vorlagen und Sprachen sind nicht änderbar. Die gewählten Sprachen und der Compiler stehen im Projekt in `uim-studio.json`.
+
+### Farben, Fehler und Warnungen
+
+Der Editor zeigt Datentypen, Funktionen und Bezeichner in D, JavaScript und TypeScript in eigenen Farben. Er entscheidet nach der Schreibweise: Eigene Datentypen beginnen mit einem Großbuchstaben, auf Funktionen folgt eine Klammer oder in D ein Template-Argument. Aufrufe ohne Klammern sehen daher wie Bezeichner aus.
+
+Fehler sind immer rot, Warnungen gelb. Meldungen des letzten Builds stehen in der Build-Ansicht, unter „Probleme“ und direkt unter der betroffenen Zeile.
+
+### Markdown
+
+Für Markdown-Dateien gibt es eine Werkzeugleiste und eine Vorschau, die mit dem Text mitläuft. Links auf Projektdateien öffnen diese im Editor. HTML zeigt die Vorschau als Text und statt Bildern deren Beschreibung, damit eine fremde Datei weder Skripte ausführen noch andere Server erreichen kann.
 
 ### Tastenkürzel
 
 | Taste                | Wirkung                                                                  |
 | -------------------- | ------------------------------------------------------------------------ |
+| F1                   | Hilfe                                                                    |
 | F5                   | Build-Ansicht öffnen, darin übersetzen und starten                     |
 | F9                   | Block am Cursor ein- oder ausklappen                                     |
 | Umschalt+F9, Strg+F9 | Alles einklappen, alles ausklappen                                       |
 | Umschalt+F12         | Verwendungen des Namens am Cursor                                        |
 | Strg+Leertaste       | Snippets anzeigen                                                        |
 | Tab                  | Kürzel durch das Snippet ersetzen, danach zur nächsten Stelle springen |
+| Strg+B, Strg+I, Strg+K | In Markdown: fett, kursiv, Link |
 | Esc                  | Ausfüllen des Snippets beenden                                          |
 
 ### Werte beim Debuggen
@@ -465,7 +479,7 @@ Manueller Test im Browser mit einem separaten Profil:
 
 ### Abhängigkeiten
 
-Der Server verwendet vibe.d 0.10.7, UIM Foundation 0.3.0, UIM Framework 26.12.4 und libdparse 0.25.1. Die Oberfläche verwendet CodeMirror 5.65.20, Tabler 1.7.3, htmx 2.0.11, Lucide 0.468.0 und fflate 0.8.2.
+Der Server verwendet vibe.d 0.10.7, UIM Foundation 0.3.0, UIM Framework 26.12.4 und libdparse 0.25.1. Die Oberfläche verwendet CodeMirror 5.65.20, Tabler 1.7.3, htmx 2.0.11, Lucide 0.468.0, fflate 0.8.2 und markdown-it 15.3.0.
 
 Nach Änderungen an `dub.selections.json` in `packaging/flatpak` die Quellenliste mit `python3 update-dub-sources.py` erneuern.
 

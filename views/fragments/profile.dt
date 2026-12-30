@@ -2,14 +2,14 @@
 - import uim.studio.domain.entities.performance : ProfileKind;
 - const isTime = profile.kind == ProfileKind.time;
 - if (!profile.build.isSuccess)
-  h3 Build fehlgeschlagen
+  h3.error-text Build fehlgeschlagen
   pre.tool-output= profile.build.output
 - else if (profile.program.isTimeout || profile.program.isTruncated)
-  .alert.alert-warning Das Programm wurde abgebrochen, weil es zu lange lief oder zu viel ausgab. Ein Profil entsteht erst am Programmende.
+  .alert.alert-danger Das Programm wurde abgebrochen, weil es zu lange lief oder zu viel ausgab. Ein Profil entsteht erst am Programmende.
 - else
   h3= isTime ? "Laufzeit" : "Speicher"
   - if (profile.program.exitCode)
-    .alert.alert-warning Das Programm endete mit Exit-Code #{profile.program.exitCode}.
+    .alert.alert-danger Das Programm endete mit Exit-Code #{profile.program.exitCode}.
   - if (!profile.entries.length)
     p= isTime ? "Keine Aufrufe gemessen." : "Der Garbage Collector hat keinen Speicher vergeben."
   - else

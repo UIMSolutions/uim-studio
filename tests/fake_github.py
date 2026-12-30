@@ -18,6 +18,7 @@ def blob_id(data):
 
 class Repository:
     def __init__(self):
+        self.is_read_only = False  # Like a token without the permission to write
         self.blobs, self.trees, self.commits, self.branches, self.requests, self.archives = {}, {}, {}, {}, [], []
         self.push('main', {'dub.sdl': b'name "tool"\ntargetType "executable"\n',
                            'source/app.d': b'module app;\r\nvoid main() {}\r\n', 'run.sh': b'#!/bin/sh\n',
@@ -60,6 +61,9 @@ def serve(port=0, context=None):
 
         def handle_request(self):
             repository = self.server.repository
+            if self.command == 'POST' and repository.is_read_only:
+                self.rfile.read(int(self.headers.get('Content-Length') or 0))
+                return self.answer(403, {'message': 'Resource not accessible by personal access token'})
             path = unquote(urlsplit(self.path).path)
             length = int(self.headers.get('Content-Length') or 0)
             body = json.loads(self.rfile.read(length)) if length else None

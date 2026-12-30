@@ -240,6 +240,11 @@ def test_github(client, github, work):
     assert client.call(200, 'GET', 'github/repositories')[0]['repository'] == 'octo/tool'
     assert client.call(200, 'POST', 'github/branches', where) == ['main']
 
+    # The message says how to repair a token without the permission to write
+    repository.is_read_only = True
+    assert 'Read and write' in client.call(403, 'POST', 'github/commit', commit)['error']
+    repository.is_read_only = False
+
     # Line endings, permissions and other files stay
     result = client.call(200, 'POST', 'github/commit', {**commit, 'changes': [
         change, {'file': 'new.d', 'content': 'x\n', 'version': ''},

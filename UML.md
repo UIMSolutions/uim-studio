@@ -754,6 +754,7 @@ sequenceDiagram
         W->>L: GET / mit token
         L-->>W: Cookie, danach die Oberfläche
         W-->>D: Fenster
+        Note over W: Startbild, bis die Oberfläche geladen ist,<br/>mindestens 1,2 Sekunden
         D->>W: schließen
         W-->>L: Prozessende
         L->>L: Server und Debugger beenden

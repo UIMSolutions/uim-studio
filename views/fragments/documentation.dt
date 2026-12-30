@@ -27,7 +27,7 @@ p.text-secondary #{coverage[1]} von #{coverage[0]} öffentlichen Deklarationen s
   button.btn(type="button", data-document="download") Markdown herunterladen
 textarea#documentation-markdown(hidden)= "\n" ~ markdown
 - foreach (problem; report.problems)
-  .alert.alert-warning #{problem.file}:#{problem.line} #{problem.message}
+  .alert.alert-danger #{problem.file}:#{problem.line} #{problem.message}
 - foreach (item; report.modules)
   - if (!item.isTest)
     details.card.mb-2(open)

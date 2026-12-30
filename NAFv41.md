@@ -357,7 +357,7 @@ Dauerhaft gespeichert werden Projekte, Sicherungen sowie eigene Vorlagen, Sprach
 
 | Art | Ressource | Realisiert |
 | --- | --- | --- |
-| Software des Studios | Oberfläche aus `dist` mit CodeMirror, Tabler, htmx, Lucide, fflate | N4 |
+| Software des Studios | Oberfläche aus `dist` mit CodeMirror, Tabler, htmx, Lucide, fflate, markdown-it | N4 |
 | Software des Studios | Prozess `uim-studio` auf Basis von vibe.d | N5 |
 | Software des Studios | Prozess `uim-studio --window` mit WebKitGTK 6.0 | N4 |
 | Fremdsoftware | Browser | N4 |

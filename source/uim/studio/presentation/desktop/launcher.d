@@ -81,7 +81,8 @@ int runWindow() {
     enum PR_SET_PDEATHSIG = 1;
     prctl(PR_SET_PDEATHSIG, SIGTERM, 0, 0, 0);
     auto json = parseJSON(readln());
-    showWebView(WebViewContent(json["address"].str, json["origin"].str, json["message"].str, json["directory"].str));
+    showWebView(WebViewContent(json["address"].str, json["origin"].str, json["message"].str, json["directory"].str,
+        buildPath(resourceDirectory, "splash.png")));
     return 0;
 }
 

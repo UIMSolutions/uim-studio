@@ -13,7 +13,7 @@
   table.table.table-sm
     tbody
       - foreach (item; result.diagnostics)
-        tr
+        tr(data-severity="#{item.severity == Severity.error ? \"error\" : item.severity == Severity.warning ? \"warning\" : \"info\"}")
           td
             span.badge(class="#{item.severity == Severity.error ? \"bg-red-lt\" : item.severity == Severity.warning ? \"bg-yellow-lt\" : \"bg-blue-lt\"}")= item.severity == Severity.error ? "Fehler" : item.severity == Severity.warning ? "Warnung" : "Hinweis"
           td

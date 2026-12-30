@@ -68,6 +68,7 @@ if ('server' in document.documentElement.dataset) {
       }
       id('lang').textContent = lang(p.active);
       renderTree();
+      document.dispatchEvent(new Event('fileopen'));
     } catch { /* The built-in languages remain */ }
   }
   document.body.addEventListener('languagesChanged', loadLanguages);
@@ -246,7 +247,28 @@ if ('server' in document.documentElement.dataset) {
   document.body.addEventListener('htmx:sendError', () => {
     message.innerHTML = '<div class="alert alert-danger" role="alert">Lokaler Server nicht erreichbar.</div>';
   });
+  /// Errors in red and warnings in yellow, also in the text of the tools.
+  function colorOutput(element) {
+    const lines = element.textContent.split('\n');
+    if (lines.length > 5000) return;
+    element.replaceChildren(...lines.flatMap((text, index) => {
+      const severity = /\b(error|fatal|fehler)\b[^:]{0,40}:|^\S*(Error|Exception)@|^(Error|Fehler)\b|\bterminated by signal\b/i.test(text) ? 'error'
+        : /\b(warning|deprecation|warnung)\b[^:]{0,40}:/i.test(text) ? 'warning' : '';
+      const part = document.createElement('span');
+      part.className = severity && severity + '-text';
+      part.textContent = text + (index < lines.length - 1 ? '\n' : '');
+      return [part];
+    }));
+  }
   document.body.addEventListener('htmx:afterSwap', event => {
+    const result = event.detail.target;
+    if (result.id === 'build-result' || result.id === 'performance-result')
+      for (const output of result.querySelectorAll('pre.tool-output')) colorOutput(output);
+    if (result.id === 'build-result')
+      setDiagnostics([...result.querySelectorAll('[data-severity]')].map(row => {
+        const {file, line} = row.querySelector('[data-file]').dataset;
+        return {severity: row.dataset.severity, text: row.lastElementChild.textContent, file, line: Number(line)};
+      }));
     if (event.detail.target.id === 'performance-result') event.detail.target.scrollIntoView({block: 'start'});
     if (message.firstChild) message.scrollIntoView({block: 'nearest'});
     const benchmark = id('benchmark-result');

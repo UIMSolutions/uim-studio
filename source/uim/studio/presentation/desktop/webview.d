@@ -9,6 +9,23 @@ import uim.studio.domain.exceptions.errors;
 private struct Library {
 extern (C) @system:
     int function() gtk_init_check;
+    void* function() gtk_overlay_new;
+    void function(void*, void*) gtk_overlay_set_child;
+    void function(void*, void*) gtk_overlay_add_overlay;
+    void function(void*, void*) gtk_overlay_remove_overlay;
+    void* function(int, int) gtk_box_new;
+    void function(void*, void*) gtk_box_append;
+    void* function(const char*) gtk_picture_new_for_filename;
+    void function(void*, const char*) gtk_widget_add_css_class;
+    void function(void*, int) gtk_widget_set_halign;
+    void function(void*, int) gtk_widget_set_valign;
+    void function(void*, int) gtk_widget_set_hexpand;
+    void* function() gtk_css_provider_new;
+    void function(void*, const char*, ptrdiff_t) gtk_css_provider_load_from_data;
+    void function(void*, void*, uint) gtk_style_context_add_provider_for_display;
+    void* function() gdk_display_get_default;
+    void function(void*, const char*, uint) gtk_show_uri;
+    uint function(uint, void*, void*) g_timeout_add;
     void* function() gtk_window_new;
     void function(void*, const char*) gtk_window_set_title;
     void function(void*, int, int) gtk_window_set_default_size;
@@ -45,6 +62,7 @@ extern (C) @system:
     void function(void*, int, void*) webkit_network_session_set_proxy_settings;
     void* function(void*) webkit_navigation_policy_decision_get_navigation_action;
     void* function(void*) webkit_navigation_action_get_request;
+    int function(void*) webkit_navigation_action_is_user_gesture;
     const(char)* function(void*) webkit_uri_request_get_uri;
     void function(void*) webkit_policy_decision_ignore;
     void function(void*) webkit_permission_request_deny;
@@ -56,6 +74,8 @@ extern (C) @system:
 private __gshared Library lib;
 private __gshared void* window;
 private __gshared string allowedOrigin;
+private __gshared void* overlay, splash;
+private __gshared bool isLoaded, wasSplashLongEnough;
 
 enum applicationId = "io.github.UIMSolutions.UIMStudio";
 
@@ -65,6 +85,7 @@ struct WebViewContent {
     string origin;
     string message;
     string directory;   /// For the storage of the browser
+    string picture;     /// Shown until the page is loaded. Optional
 }
 
 private void load() {
@@ -107,9 +128,61 @@ void showWebView(WebViewContent content) {
 
     auto loop = lib.g_main_loop_new(null, 0);
     lib.g_signal_connect_data(window, "close-request", &onClose, loop, null, 0);
-    lib.gtk_window_set_child(window, view);
+    if (content.picture.length) {
+        overlay = lib.gtk_overlay_new();
+        lib.gtk_overlay_set_child(overlay, view);
+        showSplash(content.picture);
+        connect(view, "load-changed", &onLoadChanged);
+    }
+    lib.gtk_window_set_child(window, content.picture.length ? overlay : view);
     lib.gtk_window_present(window);
     lib.g_main_loop_run(loop);
+}
+
+/// Cover the page with a picture. The page below already has its size, so it can arrange itself.
+private void showSplash(string picture) {
+    enum center = 3, applicationPriority = 600;
+    enum shortest = 1200, longest = 15_000; // Milliseconds
+    static immutable css = ".splash{background:#13151e;}.splash picture{background:#fff;border-radius:16px;}";
+    auto styles = lib.gtk_css_provider_new();
+    lib.gtk_css_provider_load_from_data(styles, css.ptr, css.length);
+    lib.gtk_style_context_add_provider_for_display(lib.gdk_display_get_default(), styles, applicationPriority);
+    auto image = lib.gtk_picture_new_for_filename(picture.toStringz);
+    lib.gtk_widget_set_halign(image, center);
+    lib.gtk_widget_set_valign(image, center);
+    lib.gtk_widget_set_hexpand(image, 1);
+    splash = lib.gtk_box_new(0, 0);
+    lib.gtk_widget_add_css_class(splash, "splash");
+    lib.gtk_box_append(splash, image);
+    lib.gtk_overlay_add_overlay(overlay, splash);
+    lib.g_timeout_add(shortest, cast(void*) &onSplashTime, null);
+    lib.g_timeout_add(longest, cast(void*) &onSplashTimeout, null);
+}
+
+private void hideSplash() {
+    if (splash is null || !isLoaded || !wasSplashLongEnough) return;
+    lib.gtk_overlay_remove_overlay(overlay, splash);
+    splash = null;
+}
+
+private extern (C) void onLoadChanged(void*, int event, void*) nothrow {
+    enum finished = 3; // Also after errors
+    if (event != finished) return;
+    isLoaded = true;
+    try hideSplash();
+    catch (Exception) {}
+}
+
+private extern (C) int onSplashTime(void*) nothrow {
+    wasSplashLongEnough = true;
+    try hideSplash();
+    catch (Exception) {}
+    return 0;
+}
+
+private extern (C) int onSplashTimeout(void*) nothrow {
+    isLoaded = true;
+    return onSplashTime(null);
 }
 
 private void connect(F)(void* instance, const char* signal, F callback) {
@@ -123,13 +196,17 @@ private extern (C) int onClose(void*, void* loop) nothrow {
 }
 
 /// The window only shows the studio, neither other websites nor local files.
+/// Links that the user clicks open in the browser.
 private extern (C) int onNavigation(void*, void* decision, int type, void*) nothrow {
-    enum response = 2;
+    enum newWindow = 1, response = 2;
     if (type == response) return 0;
     try {
-        const address = lib.webkit_uri_request_get_uri(lib.webkit_navigation_action_get_request(
-            lib.webkit_navigation_policy_decision_get_navigation_action(decision))).fromStringz;
+        auto action = lib.webkit_navigation_policy_decision_get_navigation_action(decision);
+        const uri = lib.webkit_uri_request_get_uri(lib.webkit_navigation_action_get_request(action));
+        const address = uri.fromStringz;
         if (isAllowed(address, allowedOrigin)) return 0;
+        if (type == newWindow && address.startsWith("https://", "http://") && lib.webkit_navigation_action_is_user_gesture(action))
+            lib.gtk_show_uri(window, uri, 0);
         lib.webkit_policy_decision_ignore(decision);
     } catch (Exception) {}
     return 1;

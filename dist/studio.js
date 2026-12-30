@@ -89,7 +89,7 @@ function badge(path){
 }
 const base=path=>path.split('/').pop();
 function openFile(path,line){
-  if(!docs.has(path))docs.set(path,new CodeMirror.Doc(p.files[path],language(path).mode||null));
+  if(!docs.has(path)){docs.set(path,new CodeMirror.Doc(p.files[path],language(path).mode||null));showDiagnostics(path)}
   p.active=path;
   if(!p.tabs.includes(path))p.tabs.push(path);
   if(cm.getDoc()!==docs.get(path))cm.swapDoc(docs.get(path));
@@ -110,6 +110,7 @@ function openFile(path,line){
   }
   $('#tabs .on').scrollIntoView({block:'nearest',inline:'nearest'});
   renderTree();outline();position();save();cm.focus();
+  document.dispatchEvent(new Event('fileopen'));
 }
 function renderTree(){
   id('tree').replaceChildren();
@@ -145,27 +146,49 @@ function outline(){
 function recipe(){return 'dub.json' in p.files?'dub.json':'dub.sdl'}
 function validate(){
   errors=[];
-  const file=recipe();
-  if(!(file in p.files)){errors.push('Keine Paketbeschreibung (dub.json oder dub.sdl). Bauen und Analysieren sind nicht möglich.');log();return}
+  const file=recipe(), fail=text=>errors.push({severity:'error',text}), warn=text=>errors.push({severity:'warning',text});
+  if(!(file in p.files)){fail('Keine Paketbeschreibung (dub.json oder dub.sdl). Bauen und Analysieren sind nicht möglich.');log();return}
   try{
     // The syntax of SDLang is checked by dub
     const sdl=key=>p.files[file].match(RegExp('^\\s*'+key+'\\s+["`]([^"`]*)["`]','m'))?.[1];
     const manifest=file==='dub.sdl'?{name:sdl('name'),targetType:sdl('targetType')}:JSON.parse(p.files[file]);
-    if(typeof manifest?.name!=='string'||!manifest.name.trim())errors.push(file+' braucht einen Projektnamen.');
-    if(!p.remote&&manifest?.targetType!=='executable')errors.push(file+': Das Studio erwartet targetType „executable“.');
-  }catch{errors.push(file+' enthält ungültiges JSON.')}
-  if('dub.json' in p.files&&'dub.sdl' in p.files)errors.push('dub.json und dub.sdl sind vorhanden. DUB verwendet dub.json.');
-  if(!p.remote&&!/\b(?:void|int)\s+main\s*\(/.test(p.files['source/app.d']??''))errors.push('Kein main-Einstieg in source/app.d erkannt.');
+    if(typeof manifest?.name!=='string'||!manifest.name.trim())fail(file+' braucht einen Projektnamen.');
+    if(!p.remote&&manifest?.targetType!=='executable')fail(file+': Das Studio erwartet targetType „executable“.');
+  }catch{fail(file+' enthält ungültiges JSON.')}
+  if('dub.json' in p.files&&'dub.sdl' in p.files)warn('dub.json und dub.sdl sind vorhanden. DUB verwendet dub.json.');
+  if(!p.remote&&!/\b(?:void|int)\s+main\s*\(/.test(p.files['source/app.d']??''))fail('Kein main-Einstieg in source/app.d erkannt.');
   log();
 }
 function log(){
-  id('issues').textContent='Probleme ('+errors.length+')';
+  const problems=[...errors,...diagnostics];
+  id('issues').textContent='Probleme ('+problems.length+')';
+  id('issues').dataset.severity=['error','warning'].find(k=>problems.some(e=>e.severity===k))??'';
   for(const k of ['output','issues'])id(k).classList.toggle('on',mode===k);
   const el=id('log');el.replaceChildren();
   if(mode==='output')el.textContent='› Projektprüfung · '+db.name+'\n  '+recipe()+(p.remote?' (name)':' (name, targetType) · source/app.d (main)')+'\n';
-  if(errors.length)for(const e of errors)button(el,icon('alert-circle')+e,()=>openFile(e.startsWith('dub')&&recipe() in p.files?recipe():mainFile(p.files)));
+  if(problems.length)for(const e of problems){
+    const b=button(el,icon(e.severity==='error'?'circle-x':e.severity==='warning'?'triangle-alert':'info'),()=>{
+      if(!e.file)openFile(e.text.startsWith('dub')&&recipe() in p.files?recipe():mainFile(p.files));
+      else if(e.file in p.files)openFile(e.file,Math.max(0,e.line-1));
+    });
+    b.className=e.severity+'-text';b.append((e.file?e.file+':'+e.line+' ':'')+e.text);
+  }
   else{const span=document.createElement('span');span.className='good';span.textContent='✓ Keine Auffälligkeiten · lokale Prüfung ohne Compiler';el.append(span)}
   lucide.createIcons();
+}
+// Messages of the compiler: severity, text, file and line. They stay until the next build.
+let diagnostics=[], marks=[];
+function setDiagnostics(list){diagnostics=list;showDiagnostics();log()}
+/// Show the messages below their lines. Params: only = path of a file that was opened, or nothing for all
+function showDiagnostics(only){
+  if(!only){for(const clear of marks)clear();marks=[]}
+  for(const {severity,text,file,line} of diagnostics){
+    const doc=docs.get(file);
+    if(!doc||only&&only!==file||line<1||line>doc.lineCount())continue;
+    const node=document.createElement('div');node.className='line-message '+severity+'-text';node.textContent=text;node.title=text;
+    const handle=doc.addLineClass(line-1,'background','line-'+severity), widget=doc.addLineWidget(handle,node);
+    marks.push(()=>{doc.removeLineClass(handle,'background','line-'+severity);widget.clear()});
+  }
 }
 function panel(show){id('panel').hidden=!show;cm.refresh()}
 for(const k of ['output','issues'])id(k).onclick=()=>{mode=k;log()};
@@ -203,7 +226,7 @@ id('files').onclick=()=>sidebar($('aside').hidden);
 const dialog=$('dialog'), body=id('body');
 id('cancel').onclick=()=>dialog.close();
 function modal(title,placeholder,submit){
-  $('dialog b').textContent=title;body.replaceChildren();
+  $('dialog b').textContent=title;body.replaceChildren();dialog.classList.remove('wide');
   const field=document.createElement('input');field.placeholder=placeholder;field.required=true;field.maxLength=120;
   field.oninput=()=>field.setCustomValidity('');body.append(field);
   $('dialog form').onsubmit=e=>{e.preventDefault();const error=submit(field.value.trim());if(error){field.setCustomValidity(error);field.reportValidity()}};
@@ -220,7 +243,7 @@ id('add').onclick=()=>{
 function selectProject(name,isFresh=false){
   flush();
   if(db.projects[name].remote&&!isFresh){remotes?.select(name);return}
-  dialog.close();db.name=name;p=db.projects[name];docs.clear();folded.clear();openFile(p.active);validate();
+  dialog.close();diagnostics=[];marks=[];db.name=name;p=db.projects[name];docs.clear();folded.clear();openFile(p.active);validate();
   cm.setOption('readOnly',p.remote?.canWrite===false&&p.remote.kind==='project');
   document.dispatchEvent(new Event('projectchange'));
 }

@@ -1,10 +1,12 @@
 - import uim.studio.domain.types.debugging;
 - const isPaused = state.status == DebugStatus.paused;
+- import std.algorithm : canFind, startsWith;
 - const isFinished = state.status == DebugStatus.finished;
+- const hasFailed = state.reason.startsWith("Signal ", "Programm abgebrochen") || (state.reason.canFind("Exit-Code") && !state.reason.canFind("Exit-Code 0)"));
 #debug-state(data-status="#{isPaused ? \"paused\" : isFinished ? \"finished\" : \"running\"}")
   .d-flex.align-items-center.gap-2.mb-2
     h3.m-0 Debugger
-    span.badge(class="#{isPaused ? \"bg-yellow-lt\" : isFinished ? \"bg-secondary-lt\" : \"bg-green-lt\"}")= state.reason
+    span.badge(class="#{hasFailed ? \"bg-red-lt\" : isPaused ? \"bg-blue-lt\" : isFinished ? \"bg-secondary-lt\" : \"bg-green-lt\"}")= state.reason
   - if (!isFinished)
     form.btn-list.mb-3(hx-target="#build-result", hx-disabled-elt="#debug-state button")
       input(type="hidden", name="session", value="#{state.session}")

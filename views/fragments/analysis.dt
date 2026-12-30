@@ -2,7 +2,7 @@
 h2.tool-title Analyse
 p.text-secondary #{report.modules.length} Module · #{report.identifiers.length} Bezeichner · #{unused} ungenutzt. Namen werden ohne Typinferenz aufgelöst.
 - foreach (problem; report.problems)
-  .alert.alert-warning
+  .alert.alert-danger
     a(href="#", data-file="#{problem.file}", data-line="#{problem.line}") #{problem.file}:#{problem.line}
     |  #{problem.message}
 h3 Module
@@ -66,7 +66,7 @@ form#analysis-form.row.g-2.mb-2(hx-post="/ui/analysis", hx-target="#tool-content
                 span.badge.bg-green-lt verwendet
                 - break;
               - case UsageStatus.testOnly:
-                span.badge.bg-yellow-lt nur in Tests
+                span.badge.bg-blue-lt nur in Tests
                 - break;
               - case UsageStatus.implicit:
                 span.badge.bg-blue-lt(title="#{item.reason}") implizit
@@ -75,7 +75,7 @@ form#analysis-form.row.g-2.mb-2(hx-post="/ui/analysis", hx-target="#tool-content
                 span.badge.bg-blue-lt öffentlich
                 - break;
               - case UsageStatus.unused:
-                span.badge.bg-red-lt ungenutzt
+                span.badge.bg-yellow-lt ungenutzt
                 - break;
             - if (item.isUncertain)
               .text-secondary(title="Der Name kann auch eine andere Deklaration meinen") mehrdeutig

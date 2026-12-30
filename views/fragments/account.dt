@@ -22,7 +22,7 @@ form.card.mb-3(method="post", hx-post="/ui/profile/token", hx-target="#tool-mess
     - if (canStore)
       label.form-label(for="github-token")= login.length ? "Neues Token" : "Persönliches Zugriffstoken"
       input#github-token.form-control(name="token", type="password", required, autocomplete="off", placeholder="github_pat_…")
-      .form-text Auf GitHub unter Settings → Developer settings → Personal access tokens anlegen. Ein „Fine-grained token“ braucht für die gewünschten Repositorys das Recht „Contents: Read and write“. Mit Benutzername und Passwort erlaubt GitHub keinen Zugriff. Das Token wird verschlüsselt gespeichert und nicht mehr angezeigt.
+      .form-text Auf GitHub unter Settings → Developer settings → Personal access tokens anlegen. Ein „Fine-grained token“ braucht für die gewünschten Repositorys das Recht „Contents: Read and write“. Gehören sie einer Organisation, diese als „Resource owner“ wählen. Mit Benutzername und Passwort erlaubt GitHub keinen Zugriff. Das Token wird verschlüsselt gespeichert und nicht mehr angezeigt.
     - else
       .alert.alert-warning.mb-0 Tokens werden nur gespeichert, wenn der Server geschützt ist. Dazu mit STUDIO_TOKEN=auto, mit Benutzerkonten oder im Desktop-Modus starten.
   - if (canStore)

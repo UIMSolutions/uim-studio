@@ -304,6 +304,11 @@ final class GithubHost : RepositoryHost {
         if (status == 401) throw new ValidationException("GitHub akzeptiert das Token nicht. Es ist falsch oder abgelaufen.");
         if (status == 429 || (status == 403 && isLimited)) throw new UnavailableException(
             "GitHub nimmt vorübergehend keine Anfragen mehr an." ~ (hasToken ? "" : " Mit einem Token im Profil sind mehr möglich."));
+        if (status == 403 && message.canFind("not accessible by personal access token")) throw new ForbiddenException(
+            "Dem GitHub-Token fehlt ein Recht. Auf GitHub beim Token unter „Repository access“ dieses Repository auswählen "
+            ~ "und unter „Permissions“ das Recht „Contents“ auf „Read and write“ stellen. Für Dateien unter .github/workflows "
+            ~ "ist zusätzlich „Workflows“ nötig. Gehört das Repository einer Organisation, muss sie als „Resource owner“ "
+            ~ "gewählt sein und das Token eventuell genehmigen.");
         if (status == 403) throw new ForbiddenException("GitHub erlaubt das nicht: " ~ message);
         if (status == 404) throw new NotFoundException("Das Repository gibt es nicht, oder "
             ~ (hasToken ? "das Token hat keinen Zugriff darauf." : "es ist privat. Dann fehlt ein Token im Profil."));
