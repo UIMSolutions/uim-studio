@@ -4,7 +4,7 @@ cd
 
 Lokale Entwicklungsumgebung für die Programmiersprache D. UIM Studio läuft im Browser oder in einem eigenen Fenster und kann D-Projekte bearbeiten, bauen, debuggen, messen, analysieren und dokumentieren. Compiler und Programme laufen dabei in einer Sandbox.
 
-Stand: Version 0.2.0 in Entwicklung, nur für Linux, für einen einzelnen Benutzer auf dem eigenen Rechner.
+Stand: Version 0.2.0 in Entwicklung, nur für Linux. Gedacht für einen einzelnen Benutzer auf dem eigenen Rechner oder, mit Benutzerkonten, für mehrere Mandanten auf einem Server.
 
 ## Inhalt
 
@@ -60,6 +60,47 @@ Das Datenbank-Symbol oben sichert ein Projekt auf dem Server oder öffnet eine S
 
 Die Daten liegen unter `data`. Das Dateisystem muss Hardlinks unterstützen.
 
+#### Mehrere Benutzer
+
+Mit Benutzerkonten können mehrere Personen das Studio nutzen, getrennt nach Mandanten:
+
+```sh
+STUDIO_ACCOUNTS=true ./bin/uim-studio
+```
+
+Der erste Start legt den Mandanten `default` mit dem Benutzer `admin` an und zeigt dessen Passwort einmalig im Terminal. `STUDIO_ADMIN_PASSWORD` gibt es stattdessen vor, mit mindestens 10 Zeichen. Wer nur eine Person ist, braucht keine Konten.
+
+| Rolle | Darf |
+| --- | --- |
+| Benutzer | Eigene Projekte anlegen und in freigegebenen mitarbeiten |
+| Admin | Zusätzlich Benutzer und Gruppen des eigenen Mandanten sowie alle dort abgelegten Projekte verwalten |
+| Betreiber | Zusätzlich Mandanten anlegen, sperren und deren Konten verwalten. Projekte anderer Mandanten sieht er im Studio nicht. |
+
+Die Verwaltung ist das Schild links in der Leiste. Gesperrte Benutzer und Mandanten verlieren den Zugang sofort. Wird ein Benutzer gelöscht, gehen seine abgelegten Projekte an einen Admin über, Sicherungen und Token werden entfernt.
+
+| Bereich | Gilt für |
+| --- | --- |
+| Projekte im Browser, Sicherungen, GitHub-Token, Builds, Debugger | den Benutzer |
+| Sprachen, Snippets, Vorlagen, Benutzer, Gruppen, abgelegte Projekte | den Mandanten |
+
+#### Gemeinsame Projekte
+
+Unter „Zusammenarbeit“ legt „Auf dem Server ablegen“ das aktuelle Projekt auf den Server. Danach lassen sich Benutzer und Gruppen des Mandanten hinzufügen, mit dem Recht „lesen“, „bearbeiten“ oder „verwalten“. Sie finden das Projekt oben über den Projektnamen.
+
+- Strg+S überträgt die Änderungen. Änderungen anderer erscheinen innerhalb von etwa zehn Sekunden.
+- Haben zwei Personen dieselbe Datei geändert, fragt das Studio vor dem Überschreiben. Gleichzeitiges Schreiben in derselben Datei wie in einem Online-Dokument gibt es nicht.
+- Bei mehreren Rechten, zum Beispiel über Gruppen, gilt das höchste.
+
+#### Erreichbar im Netzwerk
+
+Der Server hört nur auf `127.0.0.1`. Andere Rechner erreichen ihn am besten über einen Reverse Proxy mit HTTPS auf derselben Maschine, der den Header `Host` unverändert weitergibt:
+
+```sh
+STUDIO_ACCOUNTS=true STUDIO_PUBLIC_URL=https://studio.example.org ./bin/uim-studio
+```
+
+Ohne Proxy kommen `STUDIO_ADDRESS=0.0.0.0` sowie Zertifikat und Schlüssel hinzu. Der Server verlangt für andere Adressen als `127.0.0.1` Benutzerkonten und eine öffentliche Adresse mit HTTPS. Vorher den Abschnitt [Benutzerkonten](#benutzerkonten) lesen.
+
 ### Desktop
 
 Benötigt WebKitGTK 6.0 und GTK 4, unter Ubuntu das Paket `libwebkitgtk-6.0-4`. Der Serverbetrieb braucht beides nicht.
@@ -108,9 +149,21 @@ Die App hat keinen Zugriff auf Netzwerk und persönliche Dateien, außer auf Pro
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | Lokale DUB-Pakete verwenden                      | `flatpak override --user --filesystem=~/.dub/packages:ro io.github.UIMSolutions.UIMStudio` |
 | Ordner freigeben, zusätzlich zu `access.read` | `flatpak override --user --filesystem=~/Daten:ro io.github.UIMSolutions.UIMStudio`         |
-| Netzwerk, zusätzlich zu `access.network`      | `flatpak override --user --share=network io.github.UIMSolutions.UIMStudio`                 |
+| Netzwerk für GitHub und für `access.network` | `flatpak override --user --share=network io.github.UIMSolutions.UIMStudio`                 |
 | Auf den Debugger verzichten                      | `flatpak override --user --disallow=devel io.github.UIMSolutions.UIMStudio`                |
 | DMD ergänzen                                    | `flatpak install --user flathub org.freedesktop.Sdk.Extension.dmd//26.08`                  |
+
+### GitHub
+
+Repositorys lassen sich in jeder Betriebsart außer der statischen öffnen: oben auf den Projektnamen klicken und „Von GitHub öffnen …“ wählen. Öffentliche Repositorys sind ohne Anmeldung lesbar.
+
+Für private Repositorys und zum Schreiben ein Token im Profil (links in der Leiste) speichern. Auf GitHub unter Settings → Developer settings → Personal access tokens anlegen, am besten ein „Fine-grained token“ mit dem Recht „Contents: Read and write“ nur für die benötigten Repositorys. Benutzername und Passwort nimmt GitHub für Programme nicht an.
+
+- Strg+S fragt nach einer Beschreibung und erzeugt einen Commit auf dem aktuellen oder einem neuen Branch. Pull Requests entstehen auf GitHub.
+- Neue Commits anderer erscheinen, wenn das Fenster wieder aktiv wird, höchstens einmal je Minute geprüft. Bei Änderungen an derselben Datei fragt das Studio vor dem Überschreiben. Ein Commit überschreibt nie die Historie.
+- Es gelten die Grenzen wie bei [Projekten in Ordnern](#projekte-in-ordnern). Nicht geladene Dateien bleiben im Repository unverändert.
+- Untermodule und Git LFS werden nicht aufgelöst.
+- Tokens speichert der Server nur im Desktop-Modus, mit Zugangsschlüssel oder mit Benutzerkonten.
 
 ## Funktionen
 
@@ -125,6 +178,9 @@ Projekte werden oben über den Projektnamen angelegt, Dateien im Explorer mit ih
 | Code-Snippets                  | Codebausteine einfügen und eigene anlegen, auch aus der Auswahl im Editor                                                  |
 | Projektvorlagen                | Das aktuelle Projekt als Vorlage speichern und neue Projekte daraus anlegen                                                 |
 | Sprachen                       | Sprachen für das Projekt auswählen und eigene anlegen                                                                     |
+| Zusammenarbeit                 | Projekt auf dem Server ablegen und für Benutzer und Gruppen freigeben, nur mit Benutzerkonten                              |
+| Verwaltung                     | Mandanten, Benutzer und Gruppen, nur für Admins                                                                            |
+| Profil                         | GitHub-Token, eigenes Passwort, Abmelden                                                                                    |
 
 Mitgelieferte Snippets, Vorlagen und Sprachen sind nicht änderbar. Die gewählten Sprachen und der Compiler stehen im Projekt in `uim-studio.json`.
 
@@ -179,7 +235,7 @@ Die Build-Ansicht wechselt zwischen beiden Formaten. DUB wandelt die Datei um, d
 
 ## Sicherheit
 
-Der Server ist nur unter `127.0.0.1` erreichbar. Er hat keine Benutzerverwaltung, verschlüsselt gespeicherte Daten nicht und begrenzt ihre Gesamtmenge nicht. Keine Portweiterleitung einrichten und nicht öffentlich betreiben.
+Der Server ist standardmäßig nur unter `127.0.0.1` erreichbar. Außer Tokens verschlüsselt er gespeicherte Daten nicht, und er begrenzt ihre Gesamtmenge nicht. Ohne Benutzerkonten keine Portweiterleitung einrichten.
 
 ### Isolierung
 
@@ -188,7 +244,7 @@ Compiler, Programme und Debugger laufen ohne Netzwerk und ohne Zugriff auf das B
 - Mit Bubblewrap sind außer dem Projekt `/usr`, wenige Systemdateien aus `/etc`, die Verzeichnisse aus `build.mounts` und lesend `~/.dub/packages` sichtbar.
 - DUB lädt nichts nach. Abhängigkeiten vorher mit `dub fetch` holen.
 - Grenzen je Befehl sind 8 GiB Adressraum, 512 MiB je Datei, 256 KiB Ausgabe und die eingestellten Laufzeiten.
-- Es läuft immer nur ein Vorgang gleichzeitig.
+- Je Benutzer läuft immer nur ein Vorgang gleichzeitig, insgesamt höchstens `build.parallel`.
 
 Unter Ubuntu ab 23.10 kann AppArmor Bubblewrap blockieren. Dann ein AppArmor-Profil für `/usr/bin/bwrap` einrichten.
 
@@ -210,6 +266,19 @@ Das Netzwerk umfasst auch Dienste auf diesem Rechner und abstrakte Sockets, unte
 
 Ohne Schlüssel erreichen alle Programme und Benutzer dieses Rechners den Server. Mit `STUDIO_TOKEN=auto` erzeugt jeder Start einen neuen und zeigt die vollständige Adresse an. Ein eigener Schlüssel braucht mindestens 16 Buchstaben, Ziffern oder Bindestriche. Skripte senden ihn im Header `Authorization: Bearer`.
 
+### Benutzerkonten
+
+- Passwörter werden mit scrypt gespeichert. Nach fünf Fehlversuchen verdoppelt sich die Wartezeit jeweils, bis fünf Minuten. Hinter einem Proxy zählen alle Anmeldungen als ein Rechner, dort kann jemand einen fremden Benutzer so kurzzeitig aussperren.
+- Eine Sitzung endet nach zwölf Stunden ohne Anfrage, beim Neustart des Servers, bei neuem Passwort und bei Sperrung.
+- Mit Konten sind `server.token`, `access.folders`, `access.write` und `STUDIO_SANDBOX=off` nicht erlaubt. `access.read` und `access.network` gelten für alle Mandanten.
+- Alle Mandanten teilen sich einen Prozess, einen Systembenutzer und den Kernel. Bubblewrap trennt ihre Programme, ersetzt aber keine virtuellen Maschinen. Personen, denen du nicht vertraust, brauchen getrennte Installationen.
+- Browserdaten bleiben nach dem Abmelden auf dem Rechner. An gemeinsam genutzten Rechnern getrennte Browserprofile verwenden.
+- Es gibt kein Protokoll der Zugriffe und keine Zwei-Faktor-Anmeldung.
+
+### GitHub-Token
+
+Das Token liegt mit AES-256-GCM verschlüsselt unter `storage.path`, der Schlüssel dazu in `secret.key` im selben Ordner. Wer den ganzen Ordner lesen kann, kann auch das Token lesen. Der Schlüssel schützt also nur einzelne Dateien, zum Beispiel in einer Sicherungskopie ohne `secret.key`. Das Studio zeigt ein Token nie wieder an, gibt es nicht an Programme weiter und sendet es nur an die Adresse aus `github.api`.
+
 ## Konfiguration
 
 Der Server liest `config/default.json` oder die Datei aus `STUDIO_CONFIG`. Im Desktop-Modus gilt ohne `STUDIO_CONFIG` die Konfiguration des Benutzers. Umgebungsvariablen haben Vorrang.
@@ -220,6 +289,12 @@ Der Server liest `config/default.json` oder die Datei aus `STUDIO_CONFIG`. Im De
 | `server.tlsCertificate` | `STUDIO_TLS_CERTIFICATE` | leer               | Pfad, nur zusammen mit `server.tlsKey` |
 | `server.tlsKey`         | `STUDIO_TLS_KEY`         | leer               | Pfad                                     |
 | `server.token`          | `STUDIO_TOKEN`           | leer               | `auto` oder eigener Schlüssel         |
+| `server.address`        | `STUDIO_ADDRESS`         | `127.0.0.1`      | IP-Adresse, siehe [Netzwerk](#erreichbar-im-netzwerk) |
+| `server.publicUrl`      | `STUDIO_PUBLIC_URL`      | leer               | Adresse im Browser, zum Beispiel `https://studio.example.org` |
+| `accounts.enabled`      | `STUDIO_ACCOUNTS`        | `false`          | `true`, `false`, im Desktop-Modus immer `false` |
+| `accounts.adminPassword` | `STUDIO_ADMIN_PASSWORD` | leer               | Passwort für den ersten Start, leer erzeugt eines |
+| `github.api`            | `STUDIO_GITHUB_API`      | `https://api.github.com` | Für GitHub Enterprise `https://…/api/v3` |
+| `github.certificates`   | `STUDIO_GITHUB_CERTIFICATES` | leer           | Datei mit vertrauenswürdigen Zertifikaten, leer für die des Systems |
 | `access.network`        | `STUDIO_ACCESS_NETWORK`  | `false`          | `true`, `false`                      |
 | `access.read`           | `STUDIO_ACCESS_READ`     | leer               | Ordner, mit Doppelpunkt getrennt         |
 | `access.write`          | `STUDIO_ACCESS_WRITE`    | leer               | Ordner, mit Doppelpunkt getrennt         |
@@ -230,6 +305,7 @@ Der Server liest `config/default.json` oder die Datei aus `STUDIO_CONFIG`. Im De
 | `build.mounts`          | `STUDIO_BUILD_MOUNTS`    | leer               | Ordner, mit Doppelpunkt getrennt         |
 | `build.buildTimeout`    | `STUDIO_BUILD_TIMEOUT`   | 120                | 1 bis 3600 Sekunden                      |
 | `build.runTimeout`      | `STUDIO_RUN_TIMEOUT`     | 10                 | 1 bis 3600 Sekunden                      |
+| `build.parallel`        | `STUDIO_BUILD_PARALLEL`  | 4                  | 1 bis 64 gleichzeitige Vorgänge aller Benutzer |
 | `logging.level`         | `STUDIO_LOG_LEVEL`       | `info`           | `debug`, `info`, `warn`, `error` |
 
 ### Compiler
@@ -279,14 +355,45 @@ curl -H 'X-UIM-Studio: 1' http://127.0.0.1:8787/api/v1/compilers
 | `POST /analysis`                   | Module, Deklarationen und Probleme                                                                   |
 | `POST /documentation`              | Dokumentation als Markdown                                                                           |
 
+Profil und GitHub:
+
+| Aufruf | Ergebnis |
+| --- | --- |
+| `GET /profile` | Mandant, Benutzer, Rolle und GitHub-Name oder `null` |
+| `PUT, DELETE /profile/github` | Token aus `token` prüfen und speichern, entfernen |
+| `GET /github/repositories` | Repositorys, auf die das Token Zugriff hat |
+| `POST /github/branches` | Namen der Branches von `repository` |
+| `POST /github/read` | Dateien aus `repository` und `branch` wie bei `folders/read`, dazu `commit`. Ohne Dateien, wenn `known` der neueste Commit ist. |
+| `POST /github/commit` | Commit aus `repository`, `branch`, `message` und `changes`, mit `target` auf einem neuen Branch |
+
+Nur mit Benutzerkonten. Die Anmeldung ist `POST /login` mit den Formularfeldern `tenant`, `user` und `password`, danach gilt das Cookie der Antwort.
+
+| Aufruf | Ergebnis |
+| --- | --- |
+| `POST /session/logout` | Sitzung beendet |
+| `PUT /profile/password` | Passwort aus `password` gesetzt, `current` ist das bisherige |
+| `GET, POST /tenants` | Mandanten, neuer Mandant mit `id`, `name`, `admin`, `password` |
+| `PUT /tenants/{id}` | Name und `isDisabled` ändern |
+| `GET, POST /users` | Benutzer, neuer Benutzer mit `id`, `name`, `password`, `role` |
+| `PUT, DELETE /users/{id}` | Benutzer ändern, löschen. `role` ist `member`, `admin` oder `operator`. |
+| `GET, POST /groups` | Gruppen, neue Gruppe mit `id`, `name`, `members` |
+| `PUT, DELETE /groups/{id}` | Gruppe ändern, löschen |
+| `GET, POST /projects` | Sichtbare Projekte, neues Projekt aus `name` und `files` |
+| `GET, DELETE /projects/{id}` | Projekt mit Dateien lesen, löschen |
+| `GET /projects/{id}/state` | Projekt ohne Dateien, `revision` steigt mit jeder Änderung |
+| `POST /projects/{id}/write` | Wie `folders/write`, ohne `path` |
+| `PUT /projects/{id}/members` | Mitglieder aus `members` mit `id`, `isGroup` und `right`: `read`, `write` oder `manage` |
+
+Bei Benutzern und Gruppen wählt der Betreiber mit `?tenant=` einen anderen Mandanten.
+
 | Status | Bedeutung                                                            |
 | ------ | -------------------------------------------------------------------- |
 | 201    | Angelegt                                                             |
 | 400    | Ungültige Angaben                                                   |
-| 401    | Zugangsschlüssel fehlt oder ist falsch                              |
-| 403    | Header `X-UIM-Studio` fehlt, falscher Host oder fremde Herkunft    |
+| 401    | Zugangsschlüssel oder Anmeldung fehlt oder ist falsch               |
+| 403    | Header `X-UIM-Studio` fehlt, falscher Host, fremde Herkunft oder fehlendes Recht |
 | 404    | Unbekannter Name                                                     |
-| 409    | Name, Kennung oder Dateiendung belegt, oder Eintrag ist mitgeliefert |
+| 409    | Name, Kennung oder Dateiendung belegt, Eintrag mitgeliefert oder Datei inzwischen geändert |
 | 415    | Inhalt ist kein JSON                                                 |
 | 503    | Compiler oder Sandbox fehlt, oder ein anderer Vorgang läuft         |
 
@@ -343,9 +450,10 @@ sha256sum --check tests/vendor.sha256    # Bibliotheken unverändert
 dub test --compiler=ldc2                 # Unit-Tests
 python3 tests/snapshot_api.py            # Sicherungen, braucht den freien Port 8787
 python3 tests/studio_api.py              # Werkzeuge, braucht gcc, gdb, Bubblewrap und einen D-Compiler
+python3 tests/accounts_api.py            # Konten, Freigaben und GitHub mit einem Ersatzserver, braucht openssl
 ```
 
-Die beiden Python-Tests verwenden das zuvor gebaute Programm. `studio_api.py` prüft alle verfügbaren Compiler. Schneller geht es mit einem Aufruf je Compiler in getrennten Terminals, zum Beispiel mit `STUDIO_TEST_COMPILERS=ldc2` und `STUDIO_TEST_COMPILERS=dmd`. Die CI führt alle Tests mit den aktuellen Versionen von DMD und LDC aus, baut aber das Flatpak-Paket nicht.
+Die Python-Tests verwenden das zuvor gebaute Programm. `studio_api.py` prüft alle verfügbaren Compiler. Schneller geht es mit einem Aufruf je Compiler in getrennten Terminals, zum Beispiel mit `STUDIO_TEST_COMPILERS=ldc2` und `STUDIO_TEST_COMPILERS=dmd`. Die CI führt alle Tests mit den aktuellen Versionen von DMD und LDC aus, baut aber das Flatpak-Paket nicht.
 
 Manueller Test im Browser mit einem separaten Profil:
 

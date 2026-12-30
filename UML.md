@@ -8,6 +8,7 @@ Bedienung, Konfiguration und API beschreibt die [README](README.md). Die Einordn
 | --- | --- |
 | [Paketdiagramm](#paketdiagramm) | [Anwendungsfälle](#anwendungsfälle) |
 | [Klassen: Anwendungsfälle und Ports](#klassen-anwendungsfälle-und-ports) | [Sequenz: Anfrage prüfen](#sequenz-anfrage-prüfen) |
+| [Klassen: Konten und gemeinsame Projekte](#klassen-konten-und-gemeinsame-projekte) | [Sequenz: Gemeinsames Projekt ändern](#sequenz-gemeinsames-projekt-ändern) |
 | [Klassen: Ablage](#klassen-ablage) | [Sequenz: Programm starten](#sequenz-programm-starten) |
 | [Klassen: Werkzeuge und Sandbox](#klassen-werkzeuge-und-sandbox) | [Sequenz: Debuggen](#sequenz-debuggen) |
 | [Klassen: Build und Messung](#klassen-build-und-messung) | [Sequenz: Desktop-Modus](#sequenz-desktop-modus) |
@@ -36,7 +37,15 @@ flowchart LR
         conv([dub.json und dub.sdl umwandeln])
         manage([Sprachen, Snippets und Vorlagen verwalten])
         conf([Compiler, Freigaben und Zugang festlegen])
+        github([GitHub-Repository lesen und ändern])
+        share([An gemeinsamen Projekten arbeiten])
+        accounts([Benutzer und Gruppen verwalten])
+        tenants([Mandanten verwalten])
     end
+    admin[Admin eines Mandanten]
+    dev --- github & share
+    admin --- accounts
+    op --- tenants
     dev --- edit & zip & save & build & debug & bench & prof & ana & doc & conv & manage
     script --- save & build & debug & bench & prof & ana & doc & conv & manage
     op --- conf
@@ -102,7 +111,11 @@ classDiagram
     class Container {
         +Settings settings
         +Workspaces workspaces
+        +Identity identity
         +ManageFolders folders
+        +ManageRepositories repositories
+        +ManageAccounts accounts
+        +ManageProjects projects
         +ManageLanguages languages
         +ManageSnippets snippets
         +ManageTemplates templates
@@ -198,6 +211,88 @@ classDiagram
 ```
 
 `RestController` und `WebController` erhalten den `Container` und rufen dieselben Anwendungsfälle auf. Der eine antwortet mit JSON, der andere mit HTML-Fragmenten.
+
+## Klassen: Konten und gemeinsame Projekte
+
+```mermaid
+classDiagram
+    direction TB
+    class Gateway {
+        -Entry[string] entries
+        +register(router)
+    }
+    class Platform {
+        +Settings settings
+        +ManageAccounts accounts
+        +Sessions sessions
+        +containerOf(identity) Container
+    }
+    class Container {
+        +Identity identity
+    }
+    class Sessions {
+        +open(tenant, user) string
+        +find(token) bool
+        +closeAll(tenant, user)
+        +checkAttempt(key)
+    }
+    class ManageAccounts
+    class ManageProjects {
+        +list(by) ProjectView[]
+        +read(by, id) ProjectView
+        +write(by, id, changes, isForced) versions
+        +setMembers(by, id, members) ProjectView
+    }
+    class ManageRepositories
+    class AccountStores {
+        <<interface>>
+    }
+    class Secrets {
+        <<interface>>
+    }
+    class RepositoryHost {
+        <<interface>>
+    }
+    class Tenant
+    class User {
+        +Role role
+        +bool isDisabled
+    }
+    class Group {
+        +string[] members
+    }
+    class SharedProject {
+        +string owner
+        +ulong revision
+        +rightOf(user, groups) ProjectRight
+    }
+    class ProjectMember {
+        +bool isGroup
+        +ProjectRight right
+    }
+    Gateway --> Platform
+    Gateway --> "je Benutzer" Container
+    Platform *-- Sessions
+    Platform *-- ManageAccounts
+    Platform ..> Container : erzeugt
+    Container *-- ManageProjects
+    Container *-- ManageRepositories
+    ManageAccounts --> AccountStores
+    ManageAccounts --> Secrets
+    ManageProjects --> AccountStores
+    ManageRepositories --> RepositoryHost
+    ManageRepositories --> Secrets
+    AccountStores <|.. FileAccounts
+    Secrets <|.. OpensslSecrets
+    RepositoryHost <|.. GithubHost
+    Tenant *-- "*" User
+    Tenant *-- "*" Group
+    Tenant *-- "*" SharedProject
+    Group o-- "*" User
+    SharedProject *-- "*" ProjectMember
+```
+
+Jeder Benutzer hat einen eigenen `Container`, dessen Ablage nur die Ordner seines Mandanten und seine eigenen kennt. Ohne Konten gibt es genau einen.
 
 ## Klassen: Ablage
 
@@ -524,7 +619,7 @@ sequenceDiagram
     participant G as Guard
     participant H as Controller
     C->>G: HTTP-Anfrage
-    alt Host ist nicht 127.0.0.1 mit dem richtigen Port
+    alt Host ist nicht die eigene Adresse
         G-->>C: 403
     else Schlüssel eingestellt
         alt Startadresse mit gültigem token
@@ -540,6 +635,33 @@ sequenceDiagram
     G->>H: geprüfte Anfrage
     H-->>C: Antwort
 ```
+
+Mit Benutzerkonten gibt es keinen Schlüssel. Stattdessen sucht `Gateway` nach `Guard` die Sitzung zum Cookie, prüft, ob Benutzer und Mandant noch aktiv sind, und übergibt an die Controller dieses Benutzers. Sonst antwortet es mit 401 oder leitet auf `/login` weiter.
+
+## Sequenz: Gemeinsames Projekt ändern
+
+```mermaid
+sequenceDiagram
+    participant A as Browser von Ada
+    participant P as ManageProjects
+    participant B as Browser von Bob
+    A->>P: write(Änderungen mit ihren Versionen)
+    P->>P: Recht prüfen, Versionen vergleichen
+    P-->>A: neue Versionen
+    loop alle 10 Sekunden
+        B->>P: state
+        P-->>B: revision
+    end
+    B->>P: read, falls revision neu ist
+    P-->>B: Dateien, ungespeicherte von Bob bleiben
+    B->>P: write mit alter Version derselben Datei
+    P-->>B: 409, zuletzt von Ada
+    opt Bob bestätigt
+        B->>P: write mit force
+    end
+```
+
+GitHub-Repositorys folgen demselben Muster, `GithubHost` übersetzt es in Trees, Commits und Refs der REST-Schnittstelle.
 
 ## Sequenz: Programm starten
 

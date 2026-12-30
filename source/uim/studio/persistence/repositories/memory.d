@@ -28,6 +28,14 @@ final class MemoryItems(T) : ItemStore!T {
 
     T[] list() { return items.values; }
 
+    bool find(string id, out T item) {
+        if (auto found = id in items) {
+            item = *found;
+            return true;
+        }
+        return false;
+    }
+
     void save(T item) { items[item.id] = item; }
 
     bool remove(string id) { return items.remove(id); }

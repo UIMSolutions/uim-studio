@@ -138,13 +138,16 @@ if ('server' in document.documentElement.dataset) {
       replaceFile(source, result.file, result.content);
       if (active === 'build') show('build');
     } catch (error) {
-      const alert = document.createElement('div');
-      alert.className = 'alert alert-danger';
-      alert.setAttribute('role', 'alert');
-      alert.textContent = error.message;
-      message.replaceChildren(alert);
-      message.scrollIntoView({block: 'nearest'});
+      fail(error);
     }
+  }
+  function fail(error) {
+    const alert = document.createElement('div');
+    alert.className = 'alert alert-danger';
+    alert.setAttribute('role', 'alert');
+    alert.textContent = error.message;
+    message.replaceChildren(alert);
+    message.scrollIntoView({block: 'nearest'});
   }
 
   // Breakpoints belong to lines, so they move when the text changes
@@ -214,6 +217,9 @@ if ('server' in document.documentElement.dataset) {
     if (/^\/ui\/debug\//.test(path)) parameters.watches = (p.watches ?? []).join('\n');
     if (/^\/ui\/debug\/(?!start)/.test(path)) return;
     flush();
+    if (path.startsWith('/ui/sharing')) parameters.shared = p.remote?.kind === 'project' ? p.remote.id : '';
+    // These views are not about the files
+    if (/^\/ui\/(sharing|administration|profile)/.test(path)) return;
     parameters.project = db.name;
     parameters.files = JSON.stringify(p.files);
     if (path === '/ui/build') parameters.compiler = readSettings().compiler ?? '';
@@ -226,6 +232,7 @@ if ('server' in document.documentElement.dataset) {
   });
   document.body.addEventListener('htmx:beforeSwap', event => {
     const {xhr} = event.detail;
+    if (xhr.status === 401 && document.documentElement.dataset.user) { location.href = '/login'; return; }
     if (xhr.status < 400) {
       message.replaceChildren();
       // A saved form replaces the whole view, but its errors must not
@@ -255,13 +262,20 @@ if ('server' in document.documentElement.dataset) {
     mark(state?.querySelector('[data-current=true]'));
   });
 
+  // htmx takes over new forms with a short delay. Until then, the browser would put passwords into the address.
+  tool.addEventListener('submit', event => event.preventDefault());
+
   // Links to the code and actions of the views
   tool.addEventListener('click', event => {
-    const target = event.target.closest('[data-watch],[data-unwatch],[data-file],[data-comment],[data-document],[data-insert],[data-selection],[data-template],[data-recipe]');
+    const target = event.target.closest('[data-publish],[data-unpublish],[data-logout],[data-watch],[data-unwatch],[data-file],[data-comment],[data-document],[data-insert],[data-selection],[data-template],[data-recipe]');
     if (!target) return;
     event.preventDefault();
     const {file, line, comment, document: action, insert, selection, template: chosen, recipe: format} = target.dataset;
-    if (target.dataset.watch) {
+    const {publish, unpublish, logout} = target.dataset;
+    if (publish || unpublish || logout) {
+      const action = publish ? remotes.publish() : unpublish ? remotes.unpublish() : remotes.logout();
+      action.then(() => { if (active === 'sharing') show('sharing'); }).catch(fail);
+    } else if (target.dataset.watch) {
       watch([...new Set([...p.watches ?? [], target.dataset.watch])]);
     } else if (target.dataset.unwatch) {
       watch((p.watches ?? []).filter(path => path !== target.dataset.unwatch));

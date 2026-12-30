@@ -8,41 +8,48 @@ import vibe.http.server;
 import vibe.stream.tls : TLSContextKind, createTLSContext;
 import uim.studio.container;
 import uim.studio.infrastructure.configuration.settings;
+import uim.studio.presentation.http.gateway;
 import uim.studio.presentation.http.guard;
-import uim.studio.presentation.rest.controller;
-import uim.studio.presentation.web.controller;
 
 /// Run the server until it is terminated. Returns the exit code of the process.
 /// Params:
 ///   started = called as soon as requests are answered
-int serve(Container container, void delegate() started = null) {
+int serve(Platform platform, void delegate() started = null) {
     // The D parser is recursive and needs more than the default of 512 KiB for long expressions
     setTaskStackSize(16 * 1024 * 1024);
-    final switch (container.settings.logLevel) {
+    final switch (platform.settings.logLevel) {
         case "debug": setLogLevel(LogLevel.debug_); break;
         case "info": setLogLevel(LogLevel.info); break;
         case "warn": setLogLevel(LogLevel.warn); break;
         case "error": setLogLevel(LogLevel.error); break;
     }
-    if (container.settings.sandbox == SandboxKind.off) {
+    if (platform.settings.sandbox == SandboxKind.off) {
         import vibe.core.log : logWarn;
         logWarn("The sandbox is off: compilers and programs run with all rights of this user");
     }
 
-    auto listener = listenHTTP(createServerSettings(container.settings), createRouter(container));
+    if (platform.accounts) {
+        import std.stdio : stderr;
+        // Not in the log, because it could be stored
+        if (const password = platform.accounts.initialize(platform.settings.adminPassword))
+            stderr.writefln("Mandant %s, Benutzer %s, Passwort %s. Bitte nach dem ersten Anmelden ändern.",
+                platform.accounts.firstTenant, platform.accounts.firstUser, password);
+    }
+    auto gateway = new Gateway(platform);
+    auto listener = listenHTTP(createServerSettings(platform.settings), createRouter(platform.settings, gateway));
     scope(exit) {
         listener.stopListening();
-        container.builder.close();
+        gateway.close();
     }
     if (started !is null) started();
-    else logInfo("UIM Studio: %s", container.settings.entrance);
+    else logInfo("UIM Studio: %s", platform.settings.entrance);
     string[] others; // Read by main
     return runApplication(&others);
 }
 
 private HTTPServerSettings createServerSettings(Settings settings) {
     auto result = new HTTPServerSettings;
-    result.bindAddresses = ["127.0.0.1"];
+    result.bindAddresses = [settings.address];
     result.port = settings.port;
     // Projects of 1 MiB get larger as form fields
     result.maxRequestSize = 4 * 1024 * 1024;
@@ -55,12 +62,11 @@ private HTTPServerSettings createServerSettings(Settings settings) {
     return result;
 }
 
-private URLRouter createRouter(Container container) {
-    auto guard = new Guard(container.settings);
+private URLRouter createRouter(Settings settings, Gateway gateway) {
+    auto guard = new Guard(settings);
     auto router = new URLRouter;
     router.any("*", &guard.handle);
-    new RestController(container).register(router);
-    new WebController(container).register(router);
+    gateway.register(router);
     router.get("*", serveStaticFiles(resourceDirectory));
     return router;
 }

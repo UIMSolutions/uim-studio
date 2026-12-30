@@ -22,10 +22,16 @@ enum SandboxKind { required, off }
 
 /// Typed configuration. The initial values are the defaults.
 struct Settings {
+    string address = "127.0.0.1"; /// Where the server listens
+    string publicUrl;            /// Address in the browser, if it is not the one of this computer
     ushort port = 8787;
     string tlsCertificate;
     string tlsKey;
     string token;                /// Secret that clients need. Empty if everything on this computer has access
+    bool accounts;               /// Whether users have to log in
+    string adminPassword;        /// For the first account. Generated if empty
+    string githubApi = "https://api.github.com";
+    string githubCertificates;   /// File with trusted certificates. Empty for those of the system
     StorageKind storage = StorageKind.filesystem;
     string storagePath = "data";
     SandboxKind sandbox = SandboxKind.required;
@@ -36,16 +42,26 @@ struct Settings {
     bool folders;                /// Whether projects in directories of this computer can be edited
     uint buildTimeout = 120;     /// In seconds
     uint runTimeout = 10;
+    uint parallel = 4;           /// How many users can build at the same time
     string logLevel = "info";
     Compiler[] compilers;
 
     bool usesTls() const { return tlsCertificate.length > 0; }
 
     /// Address in the browser, without a slash at the end.
-    string origin() const { return (usesTls ? "https://" : "http://") ~ host; }
+    string origin() const {
+        return publicUrl.length ? publicUrl : (usesTls ? "https://" : "http://") ~ "127.0.0.1:" ~ port.to!string;
+    }
 
     /// Expected Host header.
-    string host() const { return "127.0.0.1:" ~ port.to!string; }
+    string host() const {
+        import std.string : indexOf;
+        const text = origin;
+        return text[text.indexOf("://") + 3 .. $];
+    }
+
+    /// Whether nobody else on this computer can act as the user.
+    bool isProtected() const { return token.length > 0 || accounts; }
 
     string[] mountedDirectories() const { return directories(mounts); }
 
@@ -64,6 +80,13 @@ struct Settings {
     void set(string key, string value) {
         try {
             switch (key) {
+                case "server.address": address = value; break;
+                case "server.publicUrl": publicUrl = value; break;
+                case "accounts.enabled": accounts = value.to!bool; break;
+                case "accounts.adminPassword": adminPassword = value; break;
+                case "github.api": githubApi = value; break;
+                case "github.certificates": githubCertificates = value; break;
+                case "build.parallel": parallel = value.to!uint; break;
                 case "server.port": port = value.to!ushort; break;
                 case "server.tlsCertificate": tlsCertificate = value; break;
                 case "server.tlsKey": tlsKey = value; break;
@@ -96,6 +119,21 @@ struct Settings {
             "build.mounts needs absolute paths of directories");
         enforce!ValidationException(!token.length || (token.length >= 16 && token.all!(c => isAlphaNum(c) || c == '-')),
             "server.token needs at least 16 letters, digits or hyphens");
+        enforce!ValidationException(!publicUrl.length || validOrigin(publicUrl),
+            "server.publicUrl has to look like https://studio.example.org");
+        enforce!ValidationException(validOrigin(githubApi) || validOrigin(githubApi.chompSuffix("/api/v3")),
+            "github.api has to look like https://api.github.com or https://github.example.org/api/v3");
+        enforce!ValidationException(address == "127.0.0.1" || (accounts && publicUrl.startsWith("https://")),
+            "Other values of server.address need accounts.enabled and a server.publicUrl with https");
+        if (accounts) {
+            enforce!ValidationException(!token.length, "server.token cannot be combined with accounts.enabled");
+            enforce!ValidationException(!folders, "access.folders cannot be combined with accounts.enabled");
+            enforce!ValidationException(!access.writable.length,
+                "access.write cannot be combined with accounts.enabled, because all tenants would share it");
+            enforce!ValidationException(sandbox == SandboxKind.required, "accounts.enabled needs the sandbox");
+            enforce!ValidationException(storage == StorageKind.filesystem, "accounts.enabled needs the storage filesystem");
+        }
+        enforce!ValidationException(parallel >= 1 && parallel <= 64, "build.parallel has to be between 1 and 64");
         foreach (path; access.readable ~ access.writable) {
             enforce!ValidationException(path.startsWith("/") && path == buildNormalizedPath(path),
                 "access.read and access.write need absolute paths without a slash at the end");
@@ -119,6 +157,17 @@ struct Settings {
                 enforce!ValidationException(other.id != compiler.id, "Duplicate compiler " ~ compiler.id);
         }
     }
+}
+
+/// Whether a text is a protocol and a host without a path. HTTP is only for this computer.
+private bool validOrigin(string text) {
+    import std.regex : matchFirst;
+    return !text.matchFirst(`^(https://[a-z0-9.-]+|http://(127\.0\.0\.1|localhost))(:[0-9]{1,5})?$`).empty;
+}
+
+private string chompSuffix(string text, string suffix) {
+    import std.string : chomp;
+    return text.chomp(suffix);
 }
 
 private bool overlaps(string a, string b) @safe pure {
@@ -145,6 +194,13 @@ private string randomToken() {
 /// Environment variables and the settings they override.
 immutable string[2][] environmentVariables = [
     ["STUDIO_PORT", "server.port"],
+    ["STUDIO_ADDRESS", "server.address"],
+    ["STUDIO_PUBLIC_URL", "server.publicUrl"],
+    ["STUDIO_ACCOUNTS", "accounts.enabled"],
+    ["STUDIO_ADMIN_PASSWORD", "accounts.adminPassword"],
+    ["STUDIO_GITHUB_API", "github.api"],
+    ["STUDIO_GITHUB_CERTIFICATES", "github.certificates"],
+    ["STUDIO_BUILD_PARALLEL", "build.parallel"],
     ["STUDIO_TLS_CERTIFICATE", "server.tlsCertificate"],
     ["STUDIO_TLS_KEY", "server.tlsKey"],
     ["STUDIO_TOKEN", "server.token"],
@@ -186,7 +242,8 @@ Settings loadSettings(string file, const string[string] environment, bool isDesk
     foreach (variable; environmentVariables)
         if (auto value = variable[0] in environment) settings.set(variable[1], *value);
     // Programs with access to the network could use the API of the studio, other users could change directories
-    if (settings.token == "auto" || (!settings.token.length && (isDesktop || settings.network || settings.folders)))
+    if (isDesktop) settings.accounts = false;
+    if (settings.token == "auto" || (!settings.token.length && !settings.accounts && (isDesktop || settings.network || settings.folders)))
         settings.token = randomToken();
     settings.validate(file);
     return settings;
@@ -242,6 +299,18 @@ unittest {
     assert(desktop.storagePath == "/srv/data/uim-studio" && desktop.port == 8788 && desktop.token.length == 64 && desktop.folders);
     settings = loadSettings(null, ["STUDIO_ACCESS_FOLDERS": "true"]);
     assert(settings.folders && settings.token.length == 64 && !loadSettings(null, null).folders);
+
+    settings = loadSettings(null, ["STUDIO_ACCOUNTS": "true", "STUDIO_ACCESS_NETWORK": "true"]);
+    assert(settings.accounts && !settings.token.length && settings.isProtected);
+    settings = loadSettings(null, ["STUDIO_ACCOUNTS": "true", "STUDIO_ADDRESS": "0.0.0.0",
+        "STUDIO_PUBLIC_URL": "https://studio.example.org"]);
+    assert(settings.origin == "https://studio.example.org" && settings.host == "studio.example.org");
+    foreach (bad; [["STUDIO_ADDRESS": "0.0.0.0"], ["STUDIO_ACCOUNTS": "true", "STUDIO_ADDRESS": "0.0.0.0"],
+        ["STUDIO_ACCOUNTS": "true", "STUDIO_ACCESS_FOLDERS": "true"], ["STUDIO_ACCOUNTS": "true", "STUDIO_SANDBOX": "off"],
+        ["STUDIO_ACCOUNTS": "true", "STUDIO_ACCESS_WRITE": "/srv/a"], ["STUDIO_ACCOUNTS": "true", "STUDIO_STORAGE": "memory"],
+        ["STUDIO_PUBLIC_URL": "http://studio.example.org"], ["STUDIO_PUBLIC_URL": "https://a/b"],
+        ["STUDIO_GITHUB_API": "http://github.example.org"]])
+        assertThrown!ValidationException(loadSettings(null, bad));
 
     const compiler = readCompiler(parseJSON(
         `{"id":"gcc","name":"GCC","language":"c","executable":"gcc","build":["gcc","-g","-o","{output}","{sources}"]}`));

@@ -1,0 +1,21 @@
+doctype html
+html(lang="de", data-bs-theme="dark")
+  head
+    meta(charset="utf-8")
+    meta(name="viewport", content="width=device-width,initial-scale=1")
+    title Anmelden · UIM Studio
+    link(rel="stylesheet", href="/vendor/tabler.min.css")
+    link(rel="stylesheet", href="/login.css")
+  body
+    main.card
+      form.card-body(method="post", action="/login")
+        h1.card-title UIM Studio
+        - if (message.length)
+          .alert.alert-danger(role="alert")= message
+        label.form-label(for="tenant") Mandant
+        input#tenant.form-control(name="tenant", value="#{tenant}", required, maxlength="32", autocapitalize="none", autocomplete="organization")
+        label.form-label(for="user") Benutzer
+        input#user.form-control(name="user", value="#{user}", required, maxlength="32", autocapitalize="none", autocomplete="username", autofocus)
+        label.form-label(for="password") Passwort
+        input#password.form-control(name="password", type="password", required, maxlength="200", autocomplete="current-password")
+        button.btn.btn-primary.w-100(type="submit") Anmelden

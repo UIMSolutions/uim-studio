@@ -21,7 +21,7 @@ int main(string[] arguments) {
         if (argument == windowArgument) return runWindow();
         const isDesktop = argument.length > 0;
         auto settings = loadSettings(environment.get("STUDIO_CONFIG"), environment.toAA, isDesktop);
-        return isDesktop ? runDesktop(settings) : serve(new Container(settings));
+        return isDesktop ? runDesktop(settings) : serve(new Platform(settings));
     } catch (StudioException error) {
         stderr.writeln(error.msg);
         return 64;

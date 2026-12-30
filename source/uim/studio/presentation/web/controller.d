@@ -7,6 +7,7 @@ import std.path : buildPath;
 import std.string : lineSplitter, replace, strip, toLower;
 import uim.studio.application.dtos.project;
 import uim.studio.application.services.markdownrenderer;
+import uim.studio.application.usecases.manageprojects : ProjectView;
 import uim.studio.application.usecases.managetemplates;
 import uim.studio.container;
 import uim.studio.domain.entities.language;
@@ -15,12 +16,16 @@ import uim.studio.domain.entities.snippet;
 import uim.studio.domain.entities.template_;
 import uim.studio.domain.enumerations.symbols;
 import uim.studio.domain.exceptions.errors;
+import uim.studio.domain.entities.account;
+import uim.studio.domain.entities.sharedproject;
 import uim.studio.domain.types.debugging;
+import uim.studio.domain.types.identity;
 import uim.studio.domain.types.recipe : recipeFile;
 import uim.studio.domain.types.toolchain;
 import uim.studio.infrastructure.configuration.settings : resourceDirectory;
 import uim.studio.presentation.http.errors;
 import uim.studio.presentation.http.input;
+import uim.studio.presentation.rest.accounts : parseRight, parseRole;
 import uim.web.http.status : HttpStatus;
 import vibe.core.core : yield;
 import vibe.core.log : logError;
@@ -38,6 +43,21 @@ final class WebController {
     void register(URLRouter router) {
         router.get("/", &showStudio);
         router.get("/index.html", &showStudio);
+        router.post("/ui/profile", guarded(&showProfile));
+        router.post("/ui/profile/token", guarded(&saveToken));
+        router.post("/ui/profile/token/remove", guarded(&removeToken));
+        if (container.accounts) {
+            router.post("/ui/profile/password", guarded(&changePassword));
+            router.post("/ui/sharing", guarded(&showSharing));
+            router.post("/ui/sharing/add", guarded(&addMember));
+            router.post("/ui/sharing/remove", guarded(&removeMember));
+            router.post("/ui/administration", guarded(&showAdministration));
+            router.post("/ui/administration/user", guarded(&saveUser));
+            router.post("/ui/administration/user/remove", guarded(&removeUser));
+            router.post("/ui/administration/group", guarded(&saveGroup));
+            router.post("/ui/administration/group/remove", guarded(&removeGroup));
+            router.post("/ui/administration/tenant", guarded(&saveTenant));
+        }
         router.post("/ui/languages", guarded(&showLanguages));
         router.post("/ui/languages/edit", guarded(&editLanguage));
         router.post("/ui/languages/save", guarded(&saveLanguage));
@@ -65,8 +85,13 @@ final class WebController {
     /// The same page works without a server, see README. This attribute enables the server tools.
     private void showStudio(HTTPServerRequest request, HTTPServerResponse response) {
         response.headers["Cache-Control"] = "no-cache";
-        response.writeBody(readText(buildPath(resourceDirectory, "index.html")).replace("<html ",
-            container.folders.isAvailable ? "<html data-server data-folders " : "<html data-server "),
+        string attributes = "data-server ";
+        if (container.folders.isAvailable) attributes ~= "data-folders ";
+        const who = container.identity;
+        // Ids only have letters, digits and hyphens. The browser keeps the projects of each user apart.
+        if (!who.isLocal) attributes ~= "data-user=\"" ~ who.tenant ~ "/" ~ who.user ~ "\" ";
+        if (who.role >= Role.admin) attributes ~= "data-admin ";
+        response.writeBody(readText(buildPath(resourceDirectory, "index.html")).replace("<html ", "<html " ~ attributes),
             "text/html; charset=utf-8");
     }
 
@@ -98,6 +123,123 @@ final class WebController {
 
     private static string[] lines(string text) {
         return text.lineSplitter.filter!(line => line.length > 0).array;
+    }
+
+    // Profile
+
+    private void renderProfile(string notice, HTTPServerResponse response) {
+        const who = container.identity;
+        const login = container.repositories.login;
+        const canStore = container.repositories.canStoreToken;
+        response.render!("fragments/account.dt", who, login, canStore, notice);
+    }
+
+    private void showProfile(HTTPServerRequest request, HTTPServerResponse response) { renderProfile("", response); }
+
+    private void saveToken(HTTPServerRequest request, HTTPServerResponse response) {
+        container.repositories.setToken(request.form.get("token", ""));
+        renderProfile("Token gespeichert.", response);
+    }
+
+    private void removeToken(HTTPServerRequest request, HTTPServerResponse response) {
+        container.repositories.removeToken();
+        renderProfile("Token entfernt.", response);
+    }
+
+    private void changePassword(HTTPServerRequest request, HTTPServerResponse response) {
+        const password = request.form.get("password", "");
+        if (password != request.form.get("repeated", ""))
+            throw new ValidationException("Die neuen Passwörter sind verschieden.");
+        container.accounts.changePassword(container.identity, request.form.get("current", ""), password);
+        response.headers["HX-Redirect"] = "/login";
+        response.writeVoidBody();
+    }
+
+    // Shared projects
+
+    private void renderSharing(const ProjectView view, HTTPServerResponse response) {
+        const users = container.accounts.colleagues(container.identity);
+        const groups = container.accounts.groups(container.identity, null);
+        response.render!("fragments/sharing.dt", view, users, groups);
+    }
+
+    private void showSharing(HTTPServerRequest request, HTTPServerResponse response) {
+        const id = request.form.get("shared", "");
+        renderSharing(id.length ? container.projects.state(container.identity, id) : ProjectView.init, response);
+    }
+
+    /// Add a member or change its right. The member has the form `user:id` or `group:id`.
+    private void addMember(HTTPServerRequest request, HTTPServerResponse response) {
+        const member = request.form.get("member", "").split(":");
+        if (member.length != 2) throw new ValidationException("Bitte einen Benutzer oder eine Gruppe wählen.");
+        changeMembers(request, response, ProjectMember(member[0] == "group", member[1], parseRight(request.form.get("right", ""))));
+    }
+
+    private void removeMember(HTTPServerRequest request, HTTPServerResponse response) {
+        const member = request.form.get("member", "").split(":");
+        if (member.length != 2) throw new ValidationException("Das Mitglied ist ungültig.");
+        changeMembers(request, response, ProjectMember(member[0] == "group", member[1], ProjectRight.none));
+    }
+
+    private void changeMembers(HTTPServerRequest request, HTTPServerResponse response, ProjectMember changed) {
+        const id = request.form.get("shared", "");
+        auto members = container.projects.state(container.identity, id).project.members
+            .filter!(item => item.id != changed.id || item.isGroup != changed.isGroup).array;
+        if (changed.right != ProjectRight.none) members ~= changed;
+        renderSharing(container.projects.setMembers(container.identity, id, members), response);
+    }
+
+    // Administration
+
+    private void renderAdministration(HTTPServerRequest request, HTTPServerResponse response, string notice) {
+        const who = container.identity;
+        const tenants = container.accounts.tenants(who);
+        const wanted = request.form.get("tenant", "");
+        const tenant = wanted.length ? wanted : who.tenant;
+        const users = container.accounts.users(who, tenant);
+        const groups = container.accounts.groups(who, tenant);
+        response.render!("fragments/administration.dt", who, tenants, tenant, users, groups, notice);
+    }
+
+    private void showAdministration(HTTPServerRequest request, HTTPServerResponse response) {
+        renderAdministration(request, response, "");
+    }
+
+    private void saveUser(HTTPServerRequest request, HTTPServerResponse response) {
+        auto user = User(request.form.get("id", "").strip, request.form.get("name", "").strip, null,
+            parseRole(request.form.get("role", "")), request.form.get("isDisabled", "") == "true");
+        const tenant = request.form.get("tenant", "");
+        const password = request.form.get("password", "");
+        if (request.form.get("isNew", "") == "true") container.accounts.createUser(container.identity, tenant, user, password);
+        else container.accounts.updateUser(container.identity, tenant, user, password);
+        renderAdministration(request, response, user.name ~ " gespeichert.");
+    }
+
+    private void removeUser(HTTPServerRequest request, HTTPServerResponse response) {
+        container.accounts.removeUser(container.identity, request.form.get("tenant", ""), request.form.get("id", ""));
+        renderAdministration(request, response, "Benutzer gelöscht.");
+    }
+
+    private void saveGroup(HTTPServerRequest request, HTTPServerResponse response) {
+        auto group = Group(request.form.get("id", "").strip, request.form.get("name", "").strip, request.form.getAll("members").dup);
+        container.accounts.saveGroup(container.identity, request.form.get("tenant", ""), group,
+            request.form.get("isNew", "") == "true");
+        renderAdministration(request, response, group.name ~ " gespeichert.");
+    }
+
+    private void removeGroup(HTTPServerRequest request, HTTPServerResponse response) {
+        container.accounts.removeGroup(container.identity, request.form.get("tenant", ""), request.form.get("id", ""));
+        renderAdministration(request, response, "Gruppe gelöscht.");
+    }
+
+    private void saveTenant(HTTPServerRequest request, HTTPServerResponse response) {
+        const tenant = Tenant(request.form.get("id", "").strip, request.form.get("name", "").strip,
+            request.form.get("isDisabled", "") == "true");
+        if (request.form.get("isNew", "") == "true")
+            container.accounts.createTenant(container.identity, tenant, request.form.get("admin", "").strip,
+                request.form.get("password", ""));
+        else container.accounts.updateTenant(container.identity, tenant);
+        renderAdministration(request, response, tenant.name ~ " gespeichert.");
     }
 
     // Languages

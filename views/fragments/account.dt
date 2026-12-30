@@ -1,0 +1,46 @@
+- import uim.studio.domain.types.identity : Role;
+h2.tool-title Profil
+- if (notice.length)
+  .alert.alert-success(role="status")= notice
+- if (!who.isLocal)
+  p.d-flex.align-items-center.justify-content-between
+    span
+      | #{who.name} · #{who.user} · Mandant #{who.tenant}
+      - if (who.role != Role.member)
+        |  · #{who.role == Role.operator ? "Betreiber" : "Admin"}
+    button.btn.btn-sm(type="button", data-logout="true") Abmelden
+form.card.mb-3(method="post", hx-post="/ui/profile/token", hx-target="#tool-message")
+  .card-header
+    h3.card-title GitHub
+  .card-body
+    - if (login.length)
+      p
+        | Verbunden als 
+        code= login
+    - else
+      p Ohne Token sind nur öffentliche Repositorys lesbar.
+    - if (canStore)
+      label.form-label(for="github-token")= login.length ? "Neues Token" : "Persönliches Zugriffstoken"
+      input#github-token.form-control(name="token", type="password", required, autocomplete="off", placeholder="github_pat_…")
+      .form-text Auf GitHub unter Settings → Developer settings → Personal access tokens anlegen. Ein „Fine-grained token“ braucht für die gewünschten Repositorys das Recht „Contents: Read and write“. Mit Benutzername und Passwort erlaubt GitHub keinen Zugriff. Das Token wird verschlüsselt gespeichert und nicht mehr angezeigt.
+    - else
+      .alert.alert-warning.mb-0 Tokens werden nur gespeichert, wenn der Server geschützt ist. Dazu mit STUDIO_TOKEN=auto, mit Benutzerkonten oder im Desktop-Modus starten.
+  - if (canStore)
+    .card-footer.btn-list
+      button.btn.btn-primary(type="submit") Prüfen und speichern
+      - if (login.length)
+        button.btn.btn-outline-danger(type="button", hx-post="/ui/profile/token/remove", hx-target="#tool-content", hx-confirm="Token von #{login} entfernen?") Token entfernen
+- if (!who.isLocal)
+  form.card(method="post", hx-post="/ui/profile/password", hx-target="#tool-message")
+    .card-header
+      h3.card-title Passwort ändern
+    .card-body
+      label.form-label(for="password-current") Bisheriges Passwort
+      input#password-current.form-control.mb-2(name="current", type="password", required, autocomplete="current-password")
+      label.form-label(for="password-new") Neues Passwort
+      input#password-new.form-control.mb-2(name="password", type="password", required, minlength="10", maxlength="200", autocomplete="new-password")
+      label.form-label(for="password-repeated") Neues Passwort wiederholen
+      input#password-repeated.form-control(name="repeated", type="password", required, minlength="10", maxlength="200", autocomplete="new-password")
+      .form-text Danach ist eine neue Anmeldung auf allen Geräten nötig.
+    .card-footer
+      button.btn.btn-primary(type="submit") Ändern

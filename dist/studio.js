@@ -49,32 +49,35 @@ struct Material
 `;
   return {files,active:'source/app.d',tabs:sample?['source/app.d','source/domain/material.d','dub.json']:['source/app.d']};
 }
-const key='uim-studio-v1';
+// Users of the same browser must not see each other's projects.
+const key='uim-studio-v1'+(document.documentElement.dataset.user?':'+document.documentElement.dataset.user:'');
 let db={name:'neko-inventory',projects:{'neko-inventory':create('neko-inventory',true)},font:15};
 let writable=true;
 try{const data=localStorage.getItem(key); if(data) db=JSON.parse(data)}
 catch{writable=false}
+// Older versions only knew directories
+for(const item of Object.values(db.projects))if(item.folder){item.remote={kind:'folder',path:item.folder};delete item.folder}
 let p=db.projects[db.name], folded=new Set(), errors=[], docs=new Map(),mode='output';
 const cm=CodeMirror(id('editor'),{theme:'studio',lineNumbers:true,foldGutter:true,foldOptions:{widget:'…'},gutters:['breakpoints','CodeMirror-linenumbers','CodeMirror-foldgutter'],indentUnit:4,tabSize:4,autoCloseBrackets:true,matchBrackets:true,styleActiveLine:true,extraKeys:{Tab:c=>c.somethingSelected()?c.indentSelection('add'):c.replaceSelection('    '),F9:'toggleFold','Shift-F9':'foldAll','Ctrl-F9':'unfoldAll','Cmd-F9':'unfoldAll','Ctrl-S':saveAll,'Cmd-S':saveAll}});
 for(const [name,command] of [['fold','foldAll'],['unfold','unfoldAll']])id(name).onclick=()=>{cm.execCommand(command);cm.focus()};
-// The desktop mode adds projects in directories here, see folders.js.
-let folders=null, syncing=false;
-/// Remember that a file differs from the one in the directory of the project.
-function touch(path){if(p.folder&&!p.changed.includes(path))p.changed.push(path)}
+// The server adds projects in other places here, see remotes.js.
+let remotes=null, syncing=false;
+/// Remember that a file differs from the original.
+function touch(path){if(p.remote&&!p.changed.includes(path))p.changed.push(path)}
 function stored(){
-  // The files of other directories are read again when they are opened, but not the unsaved changes
-  return {...db,projects:Object.fromEntries(Object.entries(db.projects).map(([name,item])=>[name,!item.folder||name===db.name?item:
+  // The files of other places are read again when they are opened, but not the unsaved changes
+  return {...db,projects:Object.fromEntries(Object.entries(db.projects).map(([name,item])=>[name,!item.remote||name===db.name?item:
     {...item,files:Object.fromEntries(Object.entries(item.files).filter(([path])=>item.changed.includes(path)))}]))};
 }
 function save(){
   try{
     if(!writable)throw Error();
     localStorage.setItem(key,JSON.stringify(stored()));
-    id('state').textContent=!p.folder?'Lokal gespeichert':p.changed.length?p.changed.length+' geändert · Strg+S speichert im Ordner':'Im Ordner gespeichert';
+    id('state').textContent=!p.remote?'Lokal gespeichert':p.remote.canWrite===false?'Nur lesbar':p.changed.length?p.changed.length+' geändert · Strg+S '+({folder:'speichert im Ordner',project:'speichert auf dem Server',github:'erstellt einen Commit'})[p.remote.kind]:({folder:'Im Ordner gespeichert',project:'Auf dem Server gespeichert',github:'Auf dem Stand von '+p.remote.branch})[p.remote.kind];
   }catch{id('state').textContent='Ungespeichert · ZIP exportieren'}
 }
 /// The user wants to save.
-function saveAll(){flush();save();folders?.save()}
+function saveAll(){flush();save();remotes?.save()}
 // By file extension. The local server replaces this with its own languages.
 let languages={d:{name:'D',mode:'text/x-d',template:'module {module};\n'},json:{name:'JSON',mode:'application/json',template:'{}\n'},md:{name:'Markdown',mode:'text/x-markdown',template:''}};
 function language(path){const k=path.split('.').pop();return Object.hasOwn(languages,k)?languages[k]:{name:'Text',mode:'',template:''}}
@@ -143,23 +146,24 @@ function recipe(){return 'dub.json' in p.files?'dub.json':'dub.sdl'}
 function validate(){
   errors=[];
   const file=recipe();
+  if(!(file in p.files)){errors.push('Keine Paketbeschreibung (dub.json oder dub.sdl). Bauen und Analysieren sind nicht möglich.');log();return}
   try{
     // The syntax of SDLang is checked by dub
     const sdl=key=>p.files[file].match(RegExp('^\\s*'+key+'\\s+["`]([^"`]*)["`]','m'))?.[1];
     const manifest=file==='dub.sdl'?{name:sdl('name'),targetType:sdl('targetType')}:JSON.parse(p.files[file]);
     if(typeof manifest?.name!=='string'||!manifest.name.trim())errors.push(file+' braucht einen Projektnamen.');
-    if(!p.folder&&manifest?.targetType!=='executable')errors.push(file+': Das Studio erwartet targetType „executable“.');
+    if(!p.remote&&manifest?.targetType!=='executable')errors.push(file+': Das Studio erwartet targetType „executable“.');
   }catch{errors.push(file+' enthält ungültiges JSON.')}
   if('dub.json' in p.files&&'dub.sdl' in p.files)errors.push('dub.json und dub.sdl sind vorhanden. DUB verwendet dub.json.');
-  if(!p.folder&&!/\b(?:void|int)\s+main\s*\(/.test(p.files['source/app.d']??''))errors.push('Kein main-Einstieg in source/app.d erkannt.');
+  if(!p.remote&&!/\b(?:void|int)\s+main\s*\(/.test(p.files['source/app.d']??''))errors.push('Kein main-Einstieg in source/app.d erkannt.');
   log();
 }
 function log(){
   id('issues').textContent='Probleme ('+errors.length+')';
   for(const k of ['output','issues'])id(k).classList.toggle('on',mode===k);
   const el=id('log');el.replaceChildren();
-  if(mode==='output')el.textContent='› Projektprüfung · '+db.name+'\n  '+recipe()+(p.folder?' (name) · '+p.folder:' (name, targetType) · source/app.d (main)')+'\n';
-  if(errors.length)for(const e of errors)button(el,icon('alert-circle')+e,()=>openFile(e.startsWith('dub')?recipe():mainFile(p.files)));
+  if(mode==='output')el.textContent='› Projektprüfung · '+db.name+'\n  '+recipe()+(p.remote?' (name)':' (name, targetType) · source/app.d (main)')+'\n';
+  if(errors.length)for(const e of errors)button(el,icon('alert-circle')+e,()=>openFile(e.startsWith('dub')&&recipe() in p.files?recipe():mainFile(p.files)));
   else{const span=document.createElement('span');span.className='good';span.textContent='✓ Keine Auffälligkeiten · lokale Prüfung ohne Compiler';el.append(span)}
   lucide.createIcons();
 }
@@ -212,16 +216,17 @@ id('add').onclick=()=>{
     p.files[path]=template(path);touch(path);folded.clear();dialog.close();openFile(path);
   });confirmButton('Datei anlegen');
 };
-/// Params: isFresh = whether the files of a directory have just been read
+/// Params: isFresh = whether the files have just been read from their place
 function selectProject(name,isFresh=false){
   flush();
-  if(db.projects[name].folder&&!isFresh){folders?.select(name);return}
+  if(db.projects[name].remote&&!isFresh){remotes?.select(name);return}
   dialog.close();db.name=name;p=db.projects[name];docs.clear();folded.clear();openFile(p.active);validate();
+  cm.setOption('readOnly',p.remote?.canWrite===false&&p.remote.kind==='project');
   document.dispatchEvent(new Event('projectchange'));
 }
 /// The file that is shown first.
 function mainFile(files){
-  return 'source/app.d' in files?'source/app.d':Object.keys(files).filter(f=>f.endsWith('.d')).sort()[0]??('dub.json' in files?'dub.json':'dub.sdl');
+  return 'source/app.d' in files?'source/app.d':Object.keys(files).filter(f=>f.endsWith('.d')).sort()[0]??['dub.json','dub.sdl','README.md'].find(f=>f in files)??Object.keys(files).sort()[0];
 }
 function addProject(name,files){
   db.projects[name]={files,active:mainFile(files),tabs:[mainFile(files)]};selectProject(name);
@@ -237,8 +242,8 @@ function showProjects(selected){
   field.setAttribute('aria-label','Projektname');
   if(chooseTemplate)choice=chooseTemplate(selected);
   confirmButton('Projekt anlegen');body.append(document.createElement('hr'));
-  folders?.show();
-  for(const [name,item] of Object.entries(db.projects))button(body,icon(item.folder?'folder':'box')+name,()=>selectProject(name)).title=item.folder??'';
+  remotes?.show();
+  for(const [name,item] of Object.entries(db.projects))button(body,icon(item.remote&&remotes?remotes.icon(item):'box')+name,()=>selectProject(name)).title=item.remote&&remotes?remotes.title(item):'';
   lucide.createIcons();
 }
 id('spaces').onclick=id('project').onclick=()=>showProjects();

@@ -33,4 +33,5 @@ jobs:
       - run: dub build --compiler="$DC"
       - run: dub test --compiler="$DC"
       - run: python3 tests/snapshot_api.py
+      - run: python3 tests/accounts_api.py
       - run: STUDIO_TEST_COMPILERS="$(basename "$DC")" STUDIO_BUILD_MOUNTS="$RUNNER_TOOL_CACHE" python3 tests/studio_api.py

@@ -13,15 +13,27 @@ import uim.studio.domain.types.recipe;
 import uim.studio.domain.types.toolchain;
 import uim.studio.ports.gateways.toolchain;
 
+/// Limits how many users can keep the computer busy at the same time.
+final class Slots {
+    private uint free;
+    this(uint count) { free = count; }
+    private bool take() { return free > 0 && free-- > 0; }
+    private void give() { free++; }
+}
+
 /// Compiles, runs, tests and debugs projects with one of the configured compilers.
 final class BuildProject {
     private Compiler[] compilers;
     private Toolchain toolchain;
     private Debugger debugger;
     private ManageLanguages languages;
+    private Slots slots;
     private bool isBusy;
 
-    this(Compiler[] compilers, Toolchain toolchain, Debugger debugger, ManageLanguages languages) {
+    /// Params:
+    ///   slots = shared by all users, or null if there is only one
+    this(Compiler[] compilers, Toolchain toolchain, Debugger debugger, ManageLanguages languages, Slots slots = null) {
+        this.slots = slots;
         this.compilers = compilers;
         this.toolchain = toolchain;
         this.debugger = debugger;
@@ -127,10 +139,14 @@ final class BuildProject {
         lock();
     }
 
-    package void unlock() { isBusy = false; }
+    package void unlock() {
+        isBusy = false;
+        if (slots) slots.give();
+    }
 
     private void lock() {
         enforce!UnavailableException(!isBusy, "Ein anderer Vorgang läuft noch.");
+        enforce!UnavailableException(slots is null || slots.take, "Der Server ist ausgelastet. Bitte gleich noch einmal versuchen.");
         isBusy = true;
     }
 
@@ -217,6 +233,12 @@ unittest {
     assertThrown!UnavailableException(execute("dmd", BuildAction.compile));
     builder.control("s", DebugCommand.stop);
     execute("dmd", BuildAction.compile);
+
+    auto slots = new Slots(0);
+    auto other = new BuildProject(defaultCompilers, tools, tools, new ManageLanguages(new MemoryLanguages), slots);
+    assertThrown!UnavailableException(other.convertRecipe(project, RecipeFormat.sdl));
+    slots.give();
+    foreach (_; 0 .. 2) other.convertRecipe(project, RecipeFormat.sdl);
 
     assert(builder.convertRecipe(project, RecipeFormat.sdl) == "dub.sdl{}");
     assertThrown!ConflictException(builder.convertRecipe(project, RecipeFormat.json));

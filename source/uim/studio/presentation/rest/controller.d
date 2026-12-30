@@ -12,12 +12,14 @@ import uim.studio.domain.entities.snippet;
 import uim.studio.domain.entities.template_;
 import uim.studio.domain.exceptions.errors;
 import uim.studio.domain.types.folder;
+import uim.studio.domain.types.repository;
 import uim.studio.domain.types.recipe : fileName;
 import uim.studio.domain.types.toolchain;
 import uim.studio.domain.types.workspace : maxBytes;
 import uim.studio.presentation.http.errors;
 import uim.studio.presentation.http.input;
-import uim.studio.presentation.rest.mapper;
+import uim.studio.presentation.rest.accounts;
+import uim.studio.presentation.rest.mapper : toSummary;
 import uim.web.http.status : HttpStatus;
 import vibe.core.core : yield;
 import vibe.core.log : logError;
@@ -38,6 +40,34 @@ final class RestController {
         router.post(prefix ~ "/snapshots/:name", guarded(&saveSnapshot));
         router.post(prefix ~ "/folders/read", guarded(&readFolder));
         router.post(prefix ~ "/folders/write", guarded(&writeFolder));
+        router.get(prefix ~ "/profile", guarded(&showProfile));
+        router.put(prefix ~ "/profile/github", guarded(&setToken));
+        router.delete_(prefix ~ "/profile/github", guarded(&removeToken));
+        router.get(prefix ~ "/github/repositories", guarded(&listRepositories));
+        router.post(prefix ~ "/github/branches", guarded(&listBranches));
+        router.post(prefix ~ "/github/read", guarded(&readRepository));
+        router.post(prefix ~ "/github/commit", guarded(&commit));
+        if (container.accounts) {
+            router.put(prefix ~ "/profile/password", guarded(&changePassword));
+            router.get(prefix ~ "/tenants", guarded(&listTenants));
+            router.post(prefix ~ "/tenants", guarded(&createTenant));
+            router.put(prefix ~ "/tenants/:id", guarded(&updateTenant));
+            router.get(prefix ~ "/users", guarded(&listUsers));
+            router.post(prefix ~ "/users", guarded(&createUser));
+            router.put(prefix ~ "/users/:id", guarded(&updateUser));
+            router.delete_(prefix ~ "/users/:id", guarded(&removeUser));
+            router.get(prefix ~ "/groups", guarded(&listGroups));
+            router.post(prefix ~ "/groups", guarded(&createGroup));
+            router.put(prefix ~ "/groups/:id", guarded(&updateGroup));
+            router.delete_(prefix ~ "/groups/:id", guarded(&removeGroup));
+            router.get(prefix ~ "/projects", guarded(&listProjects));
+            router.post(prefix ~ "/projects", guarded(&createProject));
+            router.get(prefix ~ "/projects/:id", guarded(&readProject));
+            router.get(prefix ~ "/projects/:id/state", guarded(&showProjectState));
+            router.post(prefix ~ "/projects/:id/write", guarded(&writeProject));
+            router.put(prefix ~ "/projects/:id/members", guarded(&setMembers));
+            router.delete_(prefix ~ "/projects/:id", guarded(&removeProject));
+        }
         router.get(prefix ~ "/languages", guarded(&listLanguages));
         router.post(prefix ~ "/languages", guarded(&createLanguage));
         router.put(prefix ~ "/languages/:id", guarded(&updateLanguage));
@@ -150,11 +180,169 @@ final class RestController {
 
     private void writeFolder(HTTPServerRequest request, HTTPServerResponse response) {
         auto json = readObject(request);
-        // A change without content removes the file
-        auto changes = json["changes"].array.map!(item => FileChange(text(item, "file"), "content" !in item,
+        send(response, JSONValue(["versions": container.folders.write(text(json, "path"), changesOf(json), isForced(json))]));
+    }
+
+    /// A change without content removes the file.
+    private static FileChange[] changesOf(JSONValue json) {
+        return json["changes"].array.map!(item => FileChange(text(item, "file"), "content" !in item,
             text(item, "content"), text(item, "version"))).array;
-        send(response, JSONValue(["versions": container.folders.write(text(json, "path"), changes,
-            "force" in json ? json["force"].boolean : false)]));
+    }
+
+    private static bool isForced(JSONValue json) { return "force" in json ? json["force"].boolean : false; }
+
+    // Profile
+
+    private void showProfile(HTTPServerRequest request, HTTPServerResponse response) {
+        import std.conv : to;
+        const who = container.identity;
+        const login = container.repositories.login;
+        JSONValue result = ["tenant": who.tenant, "user": who.user, "name": who.name, "role": who.role.to!string];
+        result["github"] = login.length ? JSONValue(login) : JSONValue(null);
+        send(response, result);
+    }
+
+    private void setToken(HTTPServerRequest request, HTTPServerResponse response) {
+        container.repositories.setToken(text(readObject(request), "token"));
+        showProfile(request, response);
+    }
+
+    private void removeToken(HTTPServerRequest request, HTTPServerResponse response) {
+        container.repositories.removeToken();
+        response.writeVoidBody();
+    }
+
+    private void changePassword(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        container.accounts.changePassword(container.identity, text(json, "current"), text(json, "password"));
+        response.writeVoidBody();
+    }
+
+    // Repositories
+
+    private void listRepositories(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, JSONValue(container.repositories.list.map!(item => toJson(item)).array));
+    }
+
+    private void listBranches(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, JSONValue(container.repositories.branches(text(readObject(request), "repository"))));
+    }
+
+    private void readRepository(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        send(response, toJson(container.repositories.read(text(json, "repository"), text(json, "branch"), text(json, "known"))));
+    }
+
+    private void commit(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        const result = container.repositories.commit(CommitRequest(
+            RepositoryReference.parse(text(json, "repository"), text(json, "branch")), text(json, "target"),
+            text(json, "message"), changesOf(json), isForced(json)));
+        JSONValue answer = ["commit": result.commit, "branch": result.branch];
+        answer["versions"] = JSONValue(result.versions);
+        send(response, answer);
+    }
+
+    // Accounts
+
+    private void listTenants(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, JSONValue(container.accounts.tenants(container.identity).map!(item => toJson(item)).array));
+    }
+
+    private void createTenant(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        const tenant = tenantOf(json, text(json, "id"));
+        container.accounts.createTenant(container.identity, tenant, text(json, "admin"), text(json, "password"));
+        send(response, toJson(tenant), HttpStatus.Created);
+    }
+
+    private void updateTenant(HTTPServerRequest request, HTTPServerResponse response) {
+        const tenant = tenantOf(readObject(request), request.params["id"]);
+        container.accounts.updateTenant(container.identity, tenant);
+        send(response, toJson(tenant));
+    }
+
+    /// The operator can add `?tenant=` to reach another tenant.
+    private static string tenantIn(HTTPServerRequest request) { return request.query.get("tenant", ""); }
+
+    private void listUsers(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, JSONValue(container.accounts.users(container.identity, tenantIn(request))
+            .map!(item => toJson(item)).array));
+    }
+
+    private void createUser(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        auto user = userOf(json, text(json, "id"));
+        container.accounts.createUser(container.identity, tenantIn(request), user, text(json, "password"));
+        send(response, toJson(user), HttpStatus.Created);
+    }
+
+    private void updateUser(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        auto user = userOf(json, request.params["id"]);
+        container.accounts.updateUser(container.identity, tenantIn(request), user, text(json, "password"));
+        send(response, toJson(user));
+    }
+
+    private void removeUser(HTTPServerRequest request, HTTPServerResponse response) {
+        container.accounts.removeUser(container.identity, tenantIn(request), request.params["id"]);
+        response.writeVoidBody();
+    }
+
+    private void listGroups(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, JSONValue(container.accounts.groups(container.identity, tenantIn(request))
+            .map!(item => toJson(item)).array));
+    }
+
+    private void saveGroup(HTTPServerRequest request, HTTPServerResponse response, bool isNew) {
+        auto json = readObject(request);
+        auto group = groupOf(json, isNew ? text(json, "id") : request.params["id"]);
+        container.accounts.saveGroup(container.identity, tenantIn(request), group, isNew);
+        send(response, toJson(group), isNew ? HttpStatus.Created : HttpStatus.Ok);
+    }
+
+    private void createGroup(HTTPServerRequest request, HTTPServerResponse response) { saveGroup(request, response, true); }
+
+    private void updateGroup(HTTPServerRequest request, HTTPServerResponse response) { saveGroup(request, response, false); }
+
+    private void removeGroup(HTTPServerRequest request, HTTPServerResponse response) {
+        container.accounts.removeGroup(container.identity, tenantIn(request), request.params["id"]);
+        response.writeVoidBody();
+    }
+
+    // Shared projects
+
+    private void listProjects(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, JSONValue(container.projects.list(container.identity).map!(item => toJson(item)).array));
+    }
+
+    private void createProject(HTTPServerRequest request, HTTPServerResponse response) {
+        auto project = projectOf(readObject(request));
+        send(response, toJson(container.projects.create(container.identity, project.name, project.files)), HttpStatus.Created);
+    }
+
+    private void readProject(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, toJson(container.projects.read(container.identity, request.params["id"])));
+    }
+
+    private void showProjectState(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, toJson(container.projects.state(container.identity, request.params["id"])));
+    }
+
+    private void writeProject(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        send(response, JSONValue(["versions": container.projects.write(container.identity, request.params["id"],
+            changesOf(json), isForced(json))]));
+    }
+
+    private void setMembers(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, toJson(container.projects.setMembers(container.identity, request.params["id"],
+            membersOf(readObject(request)))));
+    }
+
+    private void removeProject(HTTPServerRequest request, HTTPServerResponse response) {
+        container.projects.remove(container.identity, request.params["id"]);
+        response.writeVoidBody();
     }
 
     // Languages

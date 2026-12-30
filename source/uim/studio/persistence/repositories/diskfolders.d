@@ -1,44 +1,41 @@
 module uim.studio.persistence.repositories.diskfolders;
 
-import std.algorithm : canFind, endsWith, sort, startsWith;
-import std.array : array, join, replace;
+import std.algorithm : canFind, sort;
+import std.array : join;
 import std.exception : enforce;
 import std.file;
 import std.path : baseName, buildPath, dirName, pathSplitter;
 import std.uuid : randomUUID;
 import uim.studio.domain.exceptions.errors;
+import uim.studio.domain.services.projectfiles;
 import uim.studio.domain.types.folder;
 import uim.studio.domain.types.recipe;
-import uim.studio.domain.types.workspace : maxBytes, validPath;
+import uim.studio.domain.types.workspace : validPath;
 import uim.studio.ports.repositories.folders;
 
 /// Reads and writes the directories themselves, so other editors and Git see every saved change.
 /// Symbolic links inside of a directory are never followed.
 final class DiskFolders : FolderStore {
-    /// Leaves room for changes, because larger projects are refused by the tools
-    enum maxFiles = 240;
-    enum maxSize = maxBytes - 128 * 1024;
     private enum maxEntries = 20_000;
 
     Folder read(string directory) {
         checkProject(directory);
-        Folder result;
+        FileCollector collector;
+        foreach (file; list(directory, collector.folder.skipped)) {
+            const path = buildPath(directory, file);
+            try {
+                if (collector.isFull || getSize(path) > maxProjectSize) collector.skip(file);
+                else {
+                    const content = cast(immutable(ubyte)[]) std.file.read(path);
+                    collector.add(file, content, versionOf(cast(string) content));
+                }
+            } catch (FileException) {
+                collector.skip(file); // Not readable
+            }
+        }
+        auto result = collector.folder;
         result.path = directory;
         result.name = projectName(directory);
-        size_t size;
-        foreach (file; list(directory, result.skipped)) {
-            const path = buildPath(directory, file);
-            string content;
-            const isText = result.files.length < maxFiles && getSize(path) <= maxSize && readsText(path, content);
-            const length = isText ? jsonSize(file) + jsonSize(content) : 0;
-            if (!isText || size + length > maxSize) {
-                result.skipped ~= file;
-                continue;
-            }
-            size += length;
-            result.files[file] = content;
-            result.versions[file] = versionOf(content);
-        }
         enforce!ValidationException(recipeFile(result.files) !is null, "Die Paketbeschreibung ist nicht lesbar.");
         result.skipped.sort();
         return result;
@@ -46,17 +43,12 @@ final class DiskFolders : FolderStore {
 
     string[string] write(string directory, FileChange[] changes, bool isForced) {
         checkProject(directory);
-        string[] conflicts;
-        foreach (ref change; changes) {
-            const path = pathOf(directory, change.file);
-            string current;
-            if (exists(path)) current = cast(string) std.file.read(path);
-            // CodeMirror only knows line feeds
-            if (current.canFind("\r\n") && !change.content.canFind('\r'))
-                change.content = change.content.replace("\n", "\r\n");
-            const isDone = exists(path) ? !change.isRemoved && current == change.content : change.isRemoved;
-            if (!isDone && (exists(path) ? versionOf(current) : "") != change.version_) conflicts ~= change.file;
-        }
+        const conflicts = findConflicts(changes, (string file, out string content) {
+            const path = pathOf(directory, file);
+            if (!exists(path)) return false;
+            content = cast(string) std.file.read(path);
+            return true;
+        });
         enforce!ConflictException(isForced || !conflicts.length,
             "Im Ordner inzwischen geändert: " ~ conflicts.join(", ") ~ ".");
 
@@ -92,8 +84,8 @@ final class DiskFolders : FolderStore {
             foreach (entry; dirEntries(buildPath(root, prefix), SpanMode.shallow, false)) {
                 enforce!ValidationException(++count <= maxEntries, "Der Ordner hat mehr als 20000 Dateien.");
                 const name = baseName(entry.name);
-                if (name[0] == '.' || name == "node_modules") continue;
                 const file = prefix.length ? prefix ~ "/" ~ name : name;
+                if (isHidden(name)) continue;
                 if (entry.isSymlink || !validPath(file)) skipped ~= file;
                 else if (entry.isDir) {
                     try visit(file);
@@ -103,37 +95,8 @@ final class DiskFolders : FolderStore {
         }
 
         visit("");
-        static int rank(string file) {
-            if (file == RecipeFormat.json.fileName || file == RecipeFormat.sdl.fileName) return 0;
-            return file.endsWith(".d") || file.endsWith(".di") || file == "dub.selections.json" ? 1 : 2;
-        }
-        result.sort!((a, b) => rank(a) != rank(b) ? rank(a) < rank(b) : a < b);
+        sortByImportance(result);
         return result;
-    }
-
-    private static bool readsText(string path, out string content) {
-        import std.utf : UTFException, validate;
-
-        try {
-            content = cast(string) std.file.read(path);
-            validate(content);
-            return !content.canFind('\0');
-        } catch (UTFException) {
-            return false;
-        } catch (FileException) {
-            return false;
-        }
-    }
-
-    private static size_t jsonSize(string text) {
-        import std.json : JSONOptions, JSONValue;
-        return JSONValue(text).toString(JSONOptions.doNotEscapeSlashes).length + 1;
-    }
-
-    private static string versionOf(string content) {
-        import std.digest : toHexString;
-        import std.digest.sha : sha256Of;
-        return sha256Of(content).toHexString.idup;
     }
 
     /// Path of a file, none of whose parts is a link.

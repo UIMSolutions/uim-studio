@@ -100,3 +100,10 @@ details[open]>summary.debug-value::before{content:'▾'}
 #tool .debug-changed{background:#6d5a1f80}
 .debug-watch{margin-left:auto;padding:0 6px;color:var(--muted)}
 #watch-form{flex-wrap:nowrap}
+html:not([data-user]) .with-accounts,html:not([data-admin]) .for-admins{display:none}
+#server-tools{overflow-y:auto;min-height:0;scrollbar-width:none}
+.admin-item{border:1px solid var(--line);border-radius:6px;margin-bottom:8px}
+.admin-item>summary{padding:8px 12px;cursor:pointer}
+.admin-item>form{padding:4px 12px 12px}
+#tool .admin-item .form-label{width:100%}
+#body label{display:block;color:var(--muted);margin-bottom:4px}

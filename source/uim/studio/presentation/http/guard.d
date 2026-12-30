@@ -14,8 +14,10 @@ final class Guard {
     private string origin;
     private string token;
     private string cookieName;
+    private bool hasAccounts;
 
     this(Settings settings) {
+        hasAccounts = settings.accounts;
         host = settings.host;
         origin = settings.origin;
         token = settings.token;
@@ -34,6 +36,7 @@ final class Guard {
             return;
         }
         const path = request.requestPath.toString;
+        if (hasAccounts) response.headers["Referrer-Policy"] = "same-origin";
         if (token.length) {
             if (path == "/" && isToken(request.query.get("token", ""))) {
                 auto cookie = response.setCookie(cookieName, token, "/", Cookie.Encoding.none);

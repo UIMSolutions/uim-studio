@@ -23,6 +23,20 @@ class NotFoundException : StudioException {
     }
 }
 
+/// Nobody is logged in, or the login has failed.
+class UnauthorizedException : StudioException {
+    this(string message, string file = __FILE__, size_t line = __LINE__) pure nothrow {
+        super(message, file, line);
+    }
+}
+
+/// The user is known but not allowed to do this.
+class ForbiddenException : StudioException {
+    this(string message, string file = __FILE__, size_t line = __LINE__) pure nothrow {
+        super(message, file, line);
+    }
+}
+
 /// The request contradicts the current state.
 class ConflictException : StudioException {
     this(string message, string file = __FILE__, size_t line = __LINE__) pure nothrow {

@@ -26,7 +26,7 @@ int runDesktop(Settings settings) {
         waitpid(window.pid, null, 0);
     }
     try {
-        return serve(new Container(settings), {
+        return serve(new Platform(settings), {
             window = openWindow(settings);
             runTask(() nothrow {
                 try window.wait();

@@ -1,0 +1,137 @@
+- import std.algorithm : canFind;
+- import uim.studio.domain.types.identity : Role;
+- static immutable labels = [Role.member: "Benutzer", Role.admin: "Admin", Role.operator: "Betreiber"];
+h2.tool-title Verwaltung
+- if (notice.length)
+  .alert.alert-success(role="status")= notice
+- if (who.role == Role.operator)
+  form.mb-3(hx-post="/ui/administration", hx-target="#tool-content", hx-trigger="change")
+    label.form-label(for="admin-tenant") Mandant
+    select#admin-tenant.form-select(name="tenant")
+      - foreach (item; tenants)
+        option(value="#{item.id}", selected="#{item.id == tenant}") #{item.name} (#{item.id})#{item.isDisabled ? " · gesperrt" : ""}
+h3 Benutzer
+- foreach (item; users)
+  - const isSelf = tenant == who.tenant && item.id == who.user;
+  details.admin-item
+    summary
+      | #{item.name} 
+      code= item.id
+      |  · #{labels[item.role]}#{item.isDisabled ? " · gesperrt" : ""}
+    form.row.g-2(method="post", hx-post="/ui/administration/user", hx-target="#tool-message")
+      input(type="hidden", name="tenant", value="#{tenant}")
+      input(type="hidden", name="id", value="#{item.id}")
+      .col-6
+        label.form-label Name
+          input.form-control(name="name", value="#{item.name}", required, maxlength="60")
+      .col-6
+        label.form-label Rolle
+          select.form-select(name="role")
+            - foreach (role; [Role.member, Role.admin, Role.operator])
+              - if (role <= who.role)
+                option(value="#{role}", selected="#{role == item.role}")= labels[role]
+      .col-6
+        label.form-label Neues Passwort
+          input.form-control(name="password", type="password", minlength="10", maxlength="200", autocomplete="new-password", placeholder="unverändert")
+      .col-6.d-flex.align-items-end
+        - if (!isSelf)
+          label.form-check
+            input.form-check-input(type="checkbox", name="isDisabled", value="true", checked="#{item.isDisabled == true}")
+            span gesperrt
+      .col-12.btn-list
+        button.btn.btn-sm.btn-primary(type="submit") Speichern
+        - if (!isSelf)
+          button.btn.btn-sm.btn-outline-danger(type="button", hx-post="/ui/administration/user/remove", hx-target="#tool-content", hx-confirm="Benutzer #{item.name} mit seinen Sicherungen und Anmeldedaten löschen? Seine Projekte auf dem Server bleiben erhalten.") Löschen
+details.admin-item
+  summary Neuer Benutzer
+  form.row.g-2(method="post", hx-post="/ui/administration/user", hx-target="#tool-message")
+    input(type="hidden", name="tenant", value="#{tenant}")
+    input(type="hidden", name="isNew", value="true")
+    .col-6
+      label.form-label Kennung
+        input.form-control(name="id", required, pattern="[a-z][a-z0-9\\-]*", maxlength="32", autocomplete="off", placeholder="ada")
+    .col-6
+      label.form-label Name
+        input.form-control(name="name", required, maxlength="60", autocomplete="off", placeholder="Ada Lovelace")
+    .col-6
+      label.form-label Passwort
+        input.form-control(name="password", type="password", required, minlength="10", maxlength="200", autocomplete="new-password")
+    .col-6
+      label.form-label Rolle
+        select.form-select(name="role")
+          - foreach (role; [Role.member, Role.admin, Role.operator])
+            - if (role <= who.role)
+              option(value="#{role}")= labels[role]
+    .col-12
+      button.btn.btn-sm.btn-primary(type="submit") Anlegen
+h3.mt-4 Gruppen
+- void groupForm(string id, string name, const string[] members)
+  form.row.g-2(method="post", hx-post="/ui/administration/group", hx-target="#tool-message")
+    input(type="hidden", name="tenant", value="#{tenant}")
+    - if (id.length)
+      input(type="hidden", name="id", value="#{id}")
+    - else
+      input(type="hidden", name="isNew", value="true")
+      .col-6
+        label.form-label Kennung
+          input.form-control(name="id", required, pattern="[a-z][a-z0-9\\-]*", maxlength="32", autocomplete="off", placeholder="entwicklung")
+    .col-6
+      label.form-label Name
+        input.form-control(name="name", value="#{name}", required, maxlength="60", autocomplete="off")
+    .col-12
+      - foreach (user; users)
+        label.form-check
+          input.form-check-input(type="checkbox", name="members", value="#{user.id}", checked="#{members.canFind(user.id)}")
+          span= user.name
+    .col-12.btn-list
+      button.btn.btn-sm.btn-primary(type="submit")= id.length ? "Speichern" : "Anlegen"
+      - if (id.length)
+        button.btn.btn-sm.btn-outline-danger(type="button", hx-post="/ui/administration/group/remove", hx-target="#tool-content", hx-confirm="Gruppe #{name} löschen? Ihre Mitglieder verlieren die Rechte, die sie durch die Gruppe haben.") Löschen
+- foreach (item; groups)
+  details.admin-item
+    summary
+      | #{item.name} 
+      code= item.id
+      |  · #{item.members.length} Mitglieder
+    - groupForm(item.id, item.name, item.members);
+details.admin-item
+  summary Neue Gruppe
+  - groupForm("", "", null);
+- if (who.role == Role.operator)
+  h3.mt-4 Mandanten
+  - foreach (item; tenants)
+    details.admin-item
+      summary
+        | #{item.name} 
+        code= item.id
+        | #{item.isDisabled ? " · gesperrt" : ""}
+      form.row.g-2(method="post", hx-post="/ui/administration/tenant", hx-target="#tool-message")
+        input(type="hidden", name="id", value="#{item.id}")
+        .col-6
+          label.form-label Name
+            input.form-control(name="name", value="#{item.name}", required, maxlength="60")
+        .col-6.d-flex.align-items-end
+          - if (item.id != who.tenant)
+            label.form-check
+              input.form-check-input(type="checkbox", name="isDisabled", value="true", checked="#{item.isDisabled == true}")
+              span gesperrt
+        .col-12
+          button.btn.btn-sm.btn-primary(type="submit") Speichern
+  details.admin-item
+    summary Neuer Mandant
+    form.row.g-2(method="post", hx-post="/ui/administration/tenant", hx-target="#tool-message")
+      input(type="hidden", name="isNew", value="true")
+      .col-6
+        label.form-label Kennung
+          input.form-control(name="id", required, pattern="[a-z][a-z0-9\\-]*", maxlength="32", autocomplete="off", placeholder="acme")
+      .col-6
+        label.form-label Name
+          input.form-control(name="name", required, maxlength="60", autocomplete="off", placeholder="Acme GmbH")
+      .col-6
+        label.form-label Kennung des ersten Admins
+          input.form-control(name="admin", required, pattern="[a-z][a-z0-9\\-]*", maxlength="32", autocomplete="off")
+      .col-6
+        label.form-label Passwort
+          input.form-control(name="password", type="password", required, minlength="10", maxlength="200", autocomplete="new-password")
+      .col-12
+        button.btn.btn-sm.btn-primary(type="submit") Anlegen

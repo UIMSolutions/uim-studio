@@ -1,9 +1,17 @@
 {
     "server": {
+        "address": "127.0.0.1",
         "port": 8787,
+        "publicUrl": "",
         "tlsCertificate": "",
         "tlsKey": "",
         "token": ""
+    },
+    "accounts": {
+        "enabled": false
+    },
+    "github": {
+        "api": "https://api.github.com"
     },
     "storage": {
         "type": "filesystem",
@@ -13,7 +21,8 @@
         "sandbox": "required",
         "mounts": "",
         "buildTimeout": 120,
-        "runTimeout": 10
+        "runTimeout": 10,
+        "parallel": 4
     },
     "access": {
         "network": false,

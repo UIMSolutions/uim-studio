@@ -6,3 +6,4 @@ data/
 packaging/flatpak/build-dir/
 packaging/flatpak/repo/
 *.flatpak
+__pycache__/

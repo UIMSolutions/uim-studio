@@ -40,11 +40,14 @@ Dazu kommen die verbindenden Sichten [C1-S1](#c1-s1-service-to-capability-mappin
 | Vorlage | Dateien mit Platzhaltern, aus denen ein neues Projekt entsteht |
 | Snippet | Codebaustein, den der Editor einfügt |
 | Sprache | Zuordnung von Dateiendungen zu Editor-Modus, Dateivorlage und Compilern |
-| Vorgang | Build, Messung, Umwandlung oder Debugger-Befehl. Es läuft immer nur einer. |
+| Vorgang | Build, Messung, Umwandlung oder Debugger-Befehl. Je Benutzer läuft immer nur einer. |
 | Sandbox | Isolierte Umgebung für Compiler, Debugger und Programme |
 | Freigabe | Vom Betreiber erlaubter Zugriff auf Netzwerk oder Ordner, den ein Start anfordern muss |
 | Zugangsschlüssel | Geheimnis, das Clients dem Server vorlegen |
 | Betreiber | Wer Konfiguration und Umgebungsvariablen festlegt, meist der Entwickler selbst |
+| Mandant | Abgeschlossener Bereich mit eigenen Benutzern, Gruppen, Katalogen und Projekten |
+| Admin | Verwaltet Benutzer, Gruppen und Projekte eines Mandanten |
+| Gemeinsames Projekt | Projekt auf dem Server, an dem Benutzer und Gruppen eines Mandanten mit eigenen Rechten arbeiten |
 
 ## Concepts
 
@@ -60,6 +63,8 @@ flowchart LR
     C0 --> C5[C1.5 Rechner schützen]
     C1 --> C11[Editieren und suchen]
     C1 --> C12[Sichern und exportieren]
+    C1 --> C13[Gemeinsam bearbeiten]
+    C1 --> C14[GitHub-Repositorys bearbeiten]
     C2 --> C21[Übersetzen, starten, testen]
     C2 --> C22[Debuggen]
     C2 --> C23[Leistung messen]
@@ -69,6 +74,7 @@ flowchart LR
     C4 --> C42[Sprachen und Compiler ergänzen]
     C5 --> C51[Programme isolieren]
     C5 --> C52[Zugriff gezielt freigeben]
+    C5 --> C53[Benutzer und Mandanten trennen]
 ```
 
 ### C2 Enterprise Vision
@@ -101,7 +107,7 @@ flowchart LR
 
 | Annahme | Betroffene Fähigkeiten |
 | --- | --- |
-| Ein Benutzer auf einem vertrauenswürdigen Rechner | alle |
+| Ein Benutzer auf einem vertrauenswürdigen Rechner, oder Mandanten, die einander nicht angreifen und dem Betreiber vertrauen | alle |
 | Linux mit unprivilegierten Benutzer-Namensräumen oder Flatpak | C1.2, C1.5 |
 | Compiler und Abhängigkeiten sind bereits vorhanden, das Studio lädt nichts nach | C1.2 |
 | D steht im Mittelpunkt, Analyse und Profile gibt es nur dafür | C1.2, C1.3 |
@@ -111,7 +117,7 @@ flowchart LR
 | Meilenstein | Zuwachs | Stand |
 | --- | --- | --- |
 | 0.1.0 | Bearbeiten, Suchen, ZIP-Export | veröffentlicht als `v0.1.0` |
-| 0.2.0 | Sicherungen, Bauen, Debuggen, Messen, Analyse, Dokumentation, Vorlagen, Snippets, Sprachen, Isolierung, Desktop-App | in Entwicklung |
+| 0.2.0 | Sicherungen, Bauen, Debuggen, Messen, Analyse, Dokumentation, Vorlagen, Snippets, Sprachen, Isolierung, Desktop-App, GitHub, Mandanten, gemeinsame Projekte | in Entwicklung |
 | offen | Semantische Diagnosen mit serve-d | vorgesehen, ohne Termin |
 | offen | Anbindung von uim-developer mit fest definierten Aktionen | vorgesehen, ohne Termin |
 
@@ -129,6 +135,9 @@ flowchart LR
 | Auswertung | SV6 Analyse | Module, Deklarationen und Verwendungen |
 | Auswertung | SV7 Dokumentation | Markdown aus Ddoc-Kommentaren |
 | Auskunft | SV8 Umgebung | Verfügbare Compiler, Isolierung und Freigaben |
+| Zusammenarbeit | SV9 Konten | Anmeldung, Mandanten, Benutzer und Gruppen |
+| Zusammenarbeit | SV10 Gemeinsame Projekte | Projekte ablegen, freigeben und abgleichen |
+| Zusammenarbeit | SV11 GitHub | Repositorys lesen, Commits erzeugen, Token verwahren |
 
 ### S2 Service Structure
 
@@ -142,9 +151,11 @@ flowchart LR
     SV3 --> SV2[SV2 Kataloge]
     SV3 --> SV8[SV8 Umgebung]
     SV1[SV1 Sicherungen]
+    SV10[SV10 Gemeinsame Projekte] --> SV9[SV9 Konten]
+    SV11[SV11 GitHub]
 ```
 
-SV2 liefert dem Build die Dateiendungen der Sprachen. SV3, SV4 und SV5 teilen sich eine Sperre, weil sie dieselben Verzeichnisse verwenden. SV1 ist unabhängig.
+SV2 liefert dem Build die Dateiendungen der Sprachen. SV3, SV4 und SV5 teilen sich je Benutzer eine Sperre, weil sie dieselben Verzeichnisse verwenden. SV1 ist unabhängig.
 
 ### S3 Service Interfaces
 
@@ -160,6 +171,9 @@ Jeder Dienst hat zwei gleichwertige Schnittstellen auf dieselben Anwendungsfäll
 | SV6 | `/analysis` | `/analysis` |
 | SV7 | `/documentation` | `/documentation` |
 | SV8 | `/compilers`, `/sandbox` | Teil von `/build` und `/performance` |
+| SV9 | `/session/logout`, `/profile/password`, `/tenants`, `/users`, `/groups` | `/profile`, `/administration`, außerdem `/login` |
+| SV10 | `/projects`, `/projects/{id}`, `/projects/{id}/state`, `/projects/{id}/write`, `/projects/{id}/members` | `/sharing` |
+| SV11 | `/profile/github`, `/github/repositories`, `/github/branches`, `/github/read`, `/github/commit` | `/profile/token` |
 
 Nur die JSON-Schnittstelle trägt eine Version und ist für andere Programme gedacht. Die Oberfläche nutzt sie ebenfalls, zum Beispiel für Sicherungen und die Umwandlung der Paketbeschreibung.
 
@@ -175,6 +189,9 @@ Nur die JSON-Schnittstelle trägt eine Version und ist für andere Programme ged
 | SV6 | Module, Deklarationen und Verwendungen bestimmen | `AnalyzeProject` |
 | SV7 | Markdown erzeugen | `AnalyzeProject` und `markdownrenderer` |
 | SV8 | Compiler prüfen, Schutz beschreiben | `BuildProject`, `Sandbox` |
+| SV9 | anmelden, abmelden, Konten verwalten | `ManageAccounts`, `Sessions` |
+| SV10 | ablegen, lesen, ändern, freigeben, löschen | `ManageProjects` |
+| SV11 | Repositorys lesen, Commit erzeugen, Token prüfen | `ManageRepositories` |
 
 ### S7 Service Interface Parameters
 
@@ -190,9 +207,12 @@ Felder, Wertebereiche und Statuscodes aller Aufrufe stehen in der [API-Beschreib
 | Projektordner nur mit `access.folders`, fremde Änderungen werden nur auf Wunsch überschrieben | SV1 |
 | Mitgelieferte Einträge sind nicht änderbar | SV2 |
 | Höchstens 100 Sprachen, 500 Snippets und 100 Vorlagen einschließlich der mitgelieferten | SV2 |
-| Ein Vorgang gleichzeitig, weitere erhalten 503 | SV3, SV4, SV5 |
-| Eine Debug-Sitzung gleichzeitig, sie endet nach 15 Minuten ohne Befehl | SV5 |
+| Ein Vorgang je Benutzer und `build.parallel` insgesamt, weitere erhalten 503 | SV3, SV4, SV5 |
+| Eine Debug-Sitzung je Benutzer, sie endet nach 15 Minuten ohne Befehl | SV5 |
 | Clients wählen Compiler nur aus der Konfiguration des Betreibers, eigene Befehle sind nicht möglich | SV3, SV4, SV5 |
+| Zugriff nur auf Daten des eigenen Mandanten, fremde Projekte antworten wie fehlende | SV9, SV10 |
+| Fremde Änderungen werden nur auf Wunsch überschrieben, die Historie eines Branches nie | SV10, SV11 |
+| Tokens nur auf geschützten Servern, sie werden nie ausgegeben | SV11 |
 
 ### C1-S1 Service to Capability Mapping
 
@@ -203,6 +223,8 @@ Felder, Wertebereiche und Statuscodes aller Aufrufe stehen in der [API-Beschreib
 | C1.3 Code verstehen | | | | | | ● | ● | |
 | C1.4 Wissen wiederverwenden | | ● | | | | | | |
 | C1.5 Rechner schützen | | | ● | ● | ● | | | ● |
+
+SV10 und SV11 tragen zu C1.1 bei, SV9 zu C1.5.
 
 Editieren, Suchen und ZIP-Export leistet die Oberfläche ohne Dienst. Deshalb funktionieren sie auch im statischen Betrieb.
 
@@ -219,7 +241,8 @@ Editieren, Suchen und ZIP-Export leistet die Oberfläche ohne Dienst. Deshalb fu
 | Verarbeitung | N5 Studio-Dienst | Prüft Anfragen und führt Anwendungsfälle aus |
 | Verarbeitung | N6 Ausführungsumgebung | Führt Compiler, Debugger und Programme isoliert aus |
 | Ablage | N7 Projektspeicher | Aktueller Stand der Projekte |
-| Ablage | N8 Dienstablage | Sicherungen und eigene Kataloge |
+| Ablage | N8 Dienstablage | Sicherungen, eigene Kataloge, Konten, gemeinsame Projekte und Tokens |
+| Extern | N9 GitHub | Repositorys außerhalb des Studios |
 
 ### L2 Logical Structure
 
@@ -235,6 +258,7 @@ flowchart LR
         N6[N6 Ausführungsumgebung]
     end
     N5 --- N6
+    N5 --- N9[N9 GitHub]
 ```
 
 Projektcode wird nur in N6 ausgeführt. N5 behandelt dessen Ausgaben und Dateien als nicht vertrauenswürdig.
@@ -251,6 +275,8 @@ Projektcode wird nur in N6 ausgeführt. N5 behandelt dessen Ausgaben und Dateien
 | N5 | N8 | Sicherungen, Sprachen, Snippets, Vorlagen | – |
 | N5 | N6 | Projektdateien, Befehl, Eingaben, Freigaben | Freigaben nur auf Anforderung |
 | N6 | N5 | Ausgabe, Programm, Profil, Zustand des Debuggers | Begrenzte Menge und Zeit |
+| N5 | N9 | Token, Anfragen, Commits | Nur auf Anforderung des Benutzers, mit geprüftem Zertifikat |
+| N9 | N5 | Dateien, Branches, Commits | Begrenzte Menge |
 
 ### L4 Logical Activities
 
@@ -298,9 +324,17 @@ erDiagram
     PROJEKT ||--o{ BERICHT : "wird analysiert in"
     PROJEKT ||--o{ MESSUNG : "wird gemessen in"
     COMPILER ||--o{ MESSUNG : betrifft
+    MANDANT ||--|{ BENUTZER : hat
+    MANDANT ||--o{ GRUPPE : hat
+    GRUPPE }o--o{ BENUTZER : enthält
+    MANDANT ||--o{ GEMEINSAMES_PROJEKT : besitzt
+    BENUTZER }o--o{ GEMEINSAMES_PROJEKT : "arbeitet mit"
+    GRUPPE }o--o{ GEMEINSAMES_PROJEKT : "arbeitet mit"
+    PROJEKT }o--o| GEMEINSAMES_PROJEKT : "ist Kopie von"
+    BENUTZER ||--o| TOKEN : speichert
 ```
 
-Dauerhaft gespeichert werden Projekte, Sicherungen sowie eigene Vorlagen, Sprachen und Snippets. Compiler stammen aus der Konfiguration. Ergebnisse, Berichte und Messungen entstehen für jede Anfrage neu.
+Dauerhaft gespeichert werden Projekte, Sicherungen sowie eigene Vorlagen, Sprachen und Snippets, außerdem Konten, gemeinsame Projekte und Tokens. Compiler stammen aus der Konfiguration. Ergebnisse, Berichte und Messungen entstehen für jede Anfrage neu.
 
 ### L8 Logical Constraints
 
@@ -310,9 +344,11 @@ Dauerhaft gespeichert werden Projekte, Sicherungen sowie eigene Vorlagen, Sprach
 | R2 | Projekte, Vorlagen und Anfragen können keine Freigaben erteilen, sondern nur vorhandene anfordern. | N5, N6 |
 | R3 | Compiler und Tests erhalten nie Freigaben. | N6 |
 | R4 | Andere Webseiten dürfen weder Projekte lesen noch Vorgänge starten. | N5 |
-| R5 | Dürfen Programme das Netzwerk nutzen, verlangt der Dienst einen Zugangsschlüssel. | N5 |
-| R6 | Der Dienst ist nur auf dem eigenen Rechner erreichbar. | N5 |
+| R5 | Dürfen Programme das Netzwerk nutzen, verlangt der Dienst einen Zugangsschlüssel oder Benutzerkonten. | N5 |
+| R6 | Der Dienst ist nur auf dem eigenen Rechner erreichbar, außer der Betreiber richtet Benutzerkonten und HTTPS ein. | N5 |
 | R7 | Dateien, die ein Programm anlegt, dürfen den Dienst nicht zu Zielen außerhalb des Projekts führen. | N5, N6 |
+| R8 | Kein Benutzer erreicht Daten eines anderen Mandanten, außer der Betreiber dessen Konten. | N5, N8 |
+| R9 | Tokens verlassen den Dienst nur in Richtung GitHub. | N5, N8 |
 
 ## Physical Resource Specifications
 
@@ -344,12 +380,13 @@ Das [Verteilungsdiagramm](UML.md#verteilungsdiagramm) zeigt Server und Flatpak i
 
 | Von | Nach | Protokoll oder Standard | Inhalt |
 | --- | --- | --- | --- |
-| Oberfläche | `uim-studio` | HTTP/1.1, wahlweise TLS, nur Loopback | HTML, JSON, Formulardaten |
+| Oberfläche | `uim-studio` | HTTP/1.1, wahlweise TLS, standardmäßig nur Loopback | HTML, JSON, Formulardaten |
 | `uim-studio` | Prozess mit Fenster | Pipe, eine Zeile JSON | Adresse mit Schlüssel, Fensterdaten |
 | `uim-studio` | Bubblewrap | Prozessstart, Pipes | Befehl, Ein- und Ausgabe |
 | `uim-studio` | Flatpak-Portal | `flatpak-spawn`, D-Bus | Befehl, sichtbare Verzeichnisse |
 | `uim-studio` | gdb | GDB/MI Version 3 über Pipes | Debugger-Befehle und Zustand |
 | `uim-studio` | `storage.path` | Dateisystem, JSON in UTF-8 | Sicherungen, Kataloge, Build-Verzeichnisse |
+| `uim-studio` | GitHub | HTTPS, REST-Schnittstelle Version 3 | Dateien als ZIP, Commits, Token |
 
 ### P4 Resource Functions
 
@@ -363,6 +400,8 @@ Das [Verteilungsdiagramm](UML.md#verteilungsdiagramm) zeigt Server und Flatpak i
 | F6 Quelltext analysieren | `DparseSourceParser`, `UsageAnalyzer` | D-Dateien und Diet-Vorlagen | Bericht |
 | F7 Diagnosen und Profile auswerten | `parseDiagnostics`, `parseTimeProfile`, `parseMemoryProfile` | Ausgabe, `trace.log`, `profilegc.log` | Probleme, teuerste Funktionen |
 | F8 Daten ablegen | `FileSnapshots`, `FileItems` | JSON | Dateien |
+| F9 Benutzer zuordnen | `Gateway`, `Sessions`, `ManageAccounts` | Cookie, Konten | Objekte dieses Benutzers |
+| F10 Mit GitHub abgleichen | `GithubHost`, `OpensslSecrets` | Token | Dateien, Commits |
 
 ### L4-P4 Activity to Function Mapping
 
@@ -378,7 +417,7 @@ Das [Verteilungsdiagramm](UML.md#verteilungsdiagramm) zeigt Server und Flatpak i
 
 ### P5 Resource States
 
-Der Dienst nimmt nur im Zustand „frei“ einen neuen Vorgang an. Die Zustände einer Sitzung zeigt das [Zustandsdiagramm](UML.md#zustand-debug-sitzung).
+Mit Benutzerkonten gelten diese Zustände für jeden Benutzer einzeln. Der Dienst nimmt nur im Zustand „frei“ einen neuen Vorgang an. Die Zustände einer Sitzung zeigt das [Zustandsdiagramm](UML.md#zustand-debug-sitzung).
 
 ```mermaid
 stateDiagram-v2
@@ -414,6 +453,10 @@ Die Abläufe zwischen den Ressourcen stehen in UML.md:
 | `templates/<id>.json` | Vorlage mit Dateien | ersetzt durch Umbenennen |
 | `builds/<projekt>/source` | Projektdateien und Build-Ergebnis | vor jedem Build geleert |
 | `builds/<projekt>/home` | Zwischenspeicher von DUB und Compilern | bleibt erhalten |
+| `accounts/<mandant>.json` | Mandant | ersetzt durch Umbenennen |
+| `secret.key` | Schlüssel für Tokens, nur für den Besitzer lesbar | einmalig |
+
+Mit Benutzerkonten liegen Kataloge, `users`, `groups`, `projects` und `contents` unter `tenants/<mandant>`, Sicherungen, `credentials` und `builds` unter `tenants/<mandant>/personal/<benutzer>`. Der Schlüssel im localStorage enthält dann Mandant und Benutzer.
 
 Die Verzeichnisse liegen unter `storage.path`. Bei `storage.type` = `memory` entfallen Sicherungen und Kataloge auf der Platte, `builds` gibt es immer. Die Felder zeigen die Klassendiagramme zu [Ablage](UML.md#klassen-ablage), [Build und Messung](UML.md#klassen-build-und-messung) und [Analyse](UML.md#klassen-analyse).
 
@@ -426,7 +469,10 @@ Die Verzeichnisse liegen unter `storage.path`. Bei `storage.type` = `memory` ent
 | Systemordner, Datenverzeichnis und Konfiguration nicht freigebbar | Prüfung beim Start | R2 |
 | Prüfung von Host, Origin und `X-UIM-Studio`, Content Security Policy, keine Einbettung | `Guard` | R4 |
 | Zufälliger Schlüssel mit 256 Bit, Cookie mit HttpOnly und SameSite=Strict | `Settings`, `Guard` | R4, R5 |
-| Bindung an `127.0.0.1` | `server.d` | R6 |
+| Bindung an `127.0.0.1`, andere Adressen nur mit Konten und HTTPS | `Settings`, `server.d` | R6 |
+| Eigener `Container` je Benutzer, Ablage nach Mandanten getrennt | `Gateway`, `Platform`, `FileAccounts` | R8 |
+| scrypt für Passwörter, Wartezeit nach Fehlversuchen | `OpensslSecrets`, `Sessions` | R8 |
+| AES-256-GCM für Tokens, Zertifikatsprüfung, kein Token an umgeleitete Adressen | `OpensslSecrets`, `GithubHost` | R9 |
 | Symbolischen Links aus Projekten wird nicht gefolgt | `ProcessToolchain`, `GdbDebugger` | R7 |
 | 8 GiB Adressraum, 512 MiB je Datei, 256 KiB Ausgabe | `prlimit`, `Sandbox` | R1 |
 | 120 Sekunden je Build, 10 Sekunden je Programm, einstellbar | `build.buildTimeout`, `build.runTimeout` | R1 |
@@ -435,7 +481,9 @@ Bekannte Restrisiken:
 
 - Im Serverbetrieb ist standardmäßig kein Zugangsschlüssel eingestellt. Andere Benutzer und Programme desselben Rechners erreichen dann den Dienst.
 - Freigegebenes Netzwerk umfasst auch lokale Dienste und abstrakte Sockets.
-- Gespeicherte Daten sind nicht verschlüsselt, ihre Gesamtmenge ist nicht begrenzt.
+- Gespeicherte Daten sind außer Tokens nicht verschlüsselt, ihre Gesamtmenge ist nicht begrenzt. Der Schlüssel für Tokens liegt im selben Verzeichnis.
+- Mandanten teilen sich Prozess, Systembenutzer und Kernel. Ein Fehler darin hebt ihre Trennung auf.
+- Es gibt weder ein Protokoll der Zugriffe noch Zwei-Faktor-Anmeldung.
 - Die Flatpak-App braucht für gdb die Berechtigung `--allow=devel`.
 
 ## Architecture Foundation
@@ -444,7 +492,7 @@ Bekannte Restrisiken:
 
 | Element hier | Element im Code | Diagramm in UML.md |
 | --- | --- | --- |
-| Dienste SV1 bis SV8 | `application/usecases`, `presentation/rest`, `presentation/web` | [Anwendungsfälle und Ports](UML.md#klassen-anwendungsfälle-und-ports) |
+| Dienste SV1 bis SV11 | `application/usecases`, `presentation/rest`, `presentation/web` | [Anwendungsfälle und Ports](UML.md#klassen-anwendungsfälle-und-ports) |
 | N4 Arbeitsoberfläche | `dist`, `views`, `presentation/desktop` | [Desktop-Modus](UML.md#sequenz-desktop-modus) |
 | N5 Studio-Dienst | `source/uim/studio` | [Paketdiagramm](UML.md#paketdiagramm) |
 | N6 Ausführungsumgebung | `infrastructure/clients` | [Werkzeuge und Sandbox](UML.md#klassen-werkzeuge-und-sandbox) |
@@ -465,7 +513,7 @@ Eine Änderung an Diensten, Ports, Ablage oder Isolierung betrifft damit in der 
 | Version | Architektur |
 | --- | --- |
 | 0.1.0 | Reine Browseranwendung ohne Server |
-| 0.2.0 | Lokaler Dienst in hexagonaler Architektur, Isolierung, Desktop- und Flatpak-Betrieb |
+| 0.2.0 | Lokaler Dienst in hexagonaler Architektur, Isolierung, Desktop- und Flatpak-Betrieb, Mandanten und GitHub |
 
 Frühere Fassungen dieses Dokuments stehen in der Git-Historie.
 

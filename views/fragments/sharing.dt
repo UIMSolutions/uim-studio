@@ -1,0 +1,55 @@
+- import uim.studio.domain.entities.sharedproject : ProjectRight;
+- static immutable labels = [ProjectRight.none: "", ProjectRight.read: "lesen", ProjectRight.write: "bearbeiten", ProjectRight.manage: "verwalten"];
+- string nameOf(bool isGroup, string id) { if (isGroup) { foreach (item; groups) if (item.id == id) return item.name; } else foreach (item; users) if (item.id == id) return item.name; return id; }
+h2.tool-title Zusammenarbeit
+- if (!view.project.id.length)
+  p Dieses Projekt liegt nur in deinem Browser. Auf dem Server können andere Benutzer und Gruppen des Mandanten mitarbeiten.
+  button.btn.btn-primary(type="button", data-publish="true") Auf dem Server ablegen
+- else
+  p.text-secondary Eigentümer: #{nameOf(false, view.project.owner)} · Stand #{view.project.revision}, zuletzt geändert von #{nameOf(false, view.project.editor)}
+  - const canManage = view.right == ProjectRight.manage;
+  table.table.table-sm.table-vcenter
+    thead
+      tr
+        th Mitglied
+        th Recht
+        th
+    tbody
+      - foreach (item; view.project.members)
+        - const key = (item.isGroup ? "group:" : "user:") ~ item.id;
+        tr
+          td #{nameOf(item.isGroup, item.id)}#{item.isGroup ? " (Gruppe)" : ""}
+          td= labels[item.right]
+          td.text-end
+            - if (canManage)
+              button.btn.btn-sm.btn-outline-danger(type="button", hx-post="/ui/sharing/remove", hx-target="#tool-content", name="member", value="#{key}") Entfernen
+      - if (!view.project.members.length)
+        tr
+          td.text-secondary(colspan="3") Noch keine weiteren Mitglieder
+  - if (canManage)
+    form.card(hx-post="/ui/sharing/add", hx-target="#tool-message")
+      .card-header
+        h3.card-title Mitglied hinzufügen oder ändern
+      .card-body
+        .row.g-2
+          .col-8
+            label.form-label(for="sharing-member") Benutzer oder Gruppe
+            select#sharing-member.form-select(name="member", required)
+              - if (groups.length)
+                optgroup(label="Gruppen")
+                  - foreach (item; groups)
+                    option(value="group:#{item.id}")= item.name
+              optgroup(label="Benutzer")
+                - foreach (item; users)
+                  - if (item.id != view.project.owner)
+                    option(value="user:#{item.id}") #{item.name} (#{item.id})
+          .col-4
+            label.form-label(for="sharing-right") Recht
+            select#sharing-right.form-select(name="right")
+              option(value="write") bearbeiten
+              option(value="read") lesen
+              option(value="manage") verwalten
+      .card-footer
+        button.btn.btn-primary(type="submit") Speichern
+    p.mt-3
+      button.btn.btn-outline-danger(type="button", data-unpublish="true") Projekt für alle vom Server löschen

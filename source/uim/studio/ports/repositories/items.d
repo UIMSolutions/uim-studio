@@ -7,6 +7,8 @@ import uim.studio.domain.entities.template_;
 /// Driven port: entities with an id that the user has added.
 interface ItemStore(T) {
     T[] list();
+    /// Returns false if there is no such item.
+    bool find(string id, out T item);
     /// Add or replace an item.
     void save(T item);
     /// Returns false if there is no such item.
