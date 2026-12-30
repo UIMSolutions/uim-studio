@@ -11,6 +11,7 @@ import uim.studio.domain.entities.report;
 import uim.studio.domain.entities.snippet;
 import uim.studio.domain.entities.template_;
 import uim.studio.domain.enumerations.symbols;
+import uim.studio.domain.types.access;
 import uim.studio.domain.types.debugging;
 import uim.studio.domain.types.toolchain;
 
@@ -54,6 +55,16 @@ JSONValue toSummary(const Template item) {
 JSONValue toJson(const Template item) {
     auto result = toSummary(item);
     result["files"] = JSONValue(item.files);
+    return result;
+}
+
+JSONValue toJson(const Protection protection) {
+    JSONValue result;
+    result["name"] = protection.name;
+    result["isActive"] = protection.isActive;
+    result["network"] = protection.access.network;
+    result["read"] = protection.access.readable.dup;
+    result["write"] = protection.access.writable.dup;
     return result;
 }
 

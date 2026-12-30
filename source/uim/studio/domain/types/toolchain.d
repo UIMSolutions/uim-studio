@@ -78,6 +78,7 @@ string label(BuildMode mode) pure nothrow @nogc {
 struct ProgramInput {
     string[] arguments;
     string standardInput;
+    bool usesAccess;       /// Whether it may use the configured local resources
 }
 
 /// End of one external command.

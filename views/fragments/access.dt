@@ -1,0 +1,21 @@
+- if (!protection.isActive)
+  .alert.alert-warning.my-2 Die Isolierung ist ausgeschaltet. Programme laufen mit allen Rechten dieses Benutzers.
+- else if (protection.access.isEmpty)
+  p.text-secondary.my-2 Isoliert mit #{protection.name}: kein Netzwerk und keine eigenen Dateien. Freigaben stehen in der Konfiguration unter access.
+- else
+  .my-2
+    label.form-check
+      input.form-check-input(type="checkbox", name="access", value="true")
+      span.form-check-label Freigaben für diesen Start verwenden
+    .form-text
+      | Isoliert mit #{protection.name}. Freigegeben:
+      - if (protection.access.network)
+        |  Netzwerk
+      - foreach (path; protection.access.readable)
+        |  
+        code= path
+        |  (lesen)
+      - foreach (path; protection.access.writable)
+        |  
+        code= path
+        |  (schreiben)

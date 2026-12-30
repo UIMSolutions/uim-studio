@@ -13,7 +13,9 @@ import uim.studio.presentation.rest.controller;
 import uim.studio.presentation.web.controller;
 
 /// Run the server until it is terminated. Returns the exit code of the process.
-int serve(Container container) {
+/// Params:
+///   started = called as soon as requests are answered
+int serve(Container container, void delegate() started = null) {
     // The D parser is recursive and needs more than the default of 512 KiB for long expressions
     setTaskStackSize(16 * 1024 * 1024);
     final switch (container.settings.logLevel) {
@@ -32,8 +34,10 @@ int serve(Container container) {
         listener.stopListening();
         container.builder.close();
     }
-    logInfo("UIM Studio: %s", container.settings.origin);
-    return runApplication();
+    if (started !is null) started();
+    else logInfo("UIM Studio: %s", container.settings.entrance);
+    string[] others; // Read by main
+    return runApplication(&others);
 }
 
 private HTTPServerSettings createServerSettings(Settings settings) {
@@ -57,6 +61,6 @@ private URLRouter createRouter(Container container) {
     router.any("*", &guard.handle);
     new RestController(container).register(router);
     new WebController(container).register(router);
-    router.get("*", serveStaticFiles("dist/"));
+    router.get("*", serveStaticFiles(resourceDirectory));
     return router;
 }
