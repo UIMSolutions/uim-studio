@@ -1,0 +1,205 @@
+'use strict';
+const $=s=>document.querySelector(s), id=s=>$('#'+s);
+const icon=name=>'<i data-lucide="'+name+'"></i>';
+function button(parent,html,action){
+  const b=document.createElement('button');
+  b.innerHTML=html; b.type='button'; b.onclick=action; parent.append(b); return b;
+}
+const demo=`module app;
+
+import std.stdio : writeln;
+import domain.material : Material;
+
+/// Zeigt den verfügbaren Bestand eines Materials.
+void main()
+{
+    auto item = Material("MAT-1001", "Funkgerät", 24);
+    writeln(item.name, ": ", item.quantity);
+
+    if (item.available(8))
+    {
+        writeln("Material verfügbar");
+    }
+}
+
+unittest
+{
+    immutable item = Material("MAT-1002", "Antenne", 3);
+    assert(item.available(3));
+    assert(!item.available(4));
+}
+`;
+function create(name,sample=false){
+  const files={'source/app.d':sample?demo:'module app;\n\nimport std.stdio;\n\nvoid main()\n{\n    writeln("Hallo UIM!");\n}\n',
+    'dub.json':JSON.stringify({name,targetType:'executable',sourcePaths:['source']},null,4)+'\n',
+    'README.md':'# '+name+'\n\nNach dem Entpacken mit DUB und einem D-Compiler:\n\n```sh\ndub test\ndub run\n```\n'};
+  if(sample)files['source/domain/material.d']=`module domain.material;
+
+struct Material
+{
+    string id;
+    string name;
+    uint quantity;
+
+    bool available(uint requested) const @safe
+    {
+        return requested <= quantity;
+    }
+}
+`;
+  return {files,active:'source/app.d',tabs:sample?['source/app.d','source/domain/material.d','dub.json']:['source/app.d']};
+}
+const key='uim-studio-v1';
+let db={name:'neko-inventory',projects:{'neko-inventory':create('neko-inventory',true)},font:15};
+let writable=true;
+try{const data=localStorage.getItem(key); if(data) db=JSON.parse(data)}
+catch{writable=false}
+let p=db.projects[db.name], folded=new Set(), errors=[], docs=new Map(),mode='output';
+const cm=CodeMirror(id('editor'),{theme:'studio',lineNumbers:true,indentUnit:4,tabSize:4,autoCloseBrackets:true,matchBrackets:true,styleActiveLine:true,extraKeys:{Tab:c=>c.somethingSelected()?c.indentSelection('add'):c.replaceSelection('    '),'Ctrl-S':save,'Cmd-S':save}});
+function save(){
+  try{
+    if(!writable)throw Error();
+    localStorage.setItem(key,JSON.stringify(db));
+    id('state').textContent='Lokal gespeichert';
+  }catch{id('state').textContent='Ungespeichert · ZIP exportieren'}
+}
+function lang(path){return ({d:'D',json:'JSON',md:'Markdown'})[path.split('.').pop()]||'Text'}
+function badge(path){
+  const k=lang(path);
+  return '<span class="kind '+(k==='JSON'?'json':k==='Markdown'?'md':'')+'">'+({D:'D',JSON:'{}',Markdown:'M',Text:'#'})[k]+'</span>';
+}
+const base=path=>path.split('/').pop();
+function openFile(path,line){
+  if(!docs.has(path))docs.set(path,new CodeMirror.Doc(p.files[path],({D:'text/x-d',JSON:'application/json',Markdown:'text/x-markdown'})[lang(path)]||null));
+  p.active=path;
+  if(!p.tabs.includes(path))p.tabs.push(path);
+  if(cm.getDoc()!==docs.get(path))cm.swapDoc(docs.get(path));
+  if(line!==undefined)cm.setCursor(line,0);
+  id('lang').textContent=lang(path);
+  id('crumb').innerHTML=db.name+' › '+path.split('/').join(' › ');
+  id('project').innerHTML=icon('box')+db.name+icon('chevron-down');
+  id('tabs').replaceChildren();
+  for(const file of p.tabs){
+    const t=button(id('tabs'),badge(file)+base(file),()=>openFile(file));
+    t.title=file;
+    if(file===path)t.className='on';
+    if(p.tabs.length>1){
+      const x=document.createElement('span');x.className='close';x.textContent='×';x.title='Tab schließen';
+      x.onclick=e=>{e.stopPropagation();p.tabs=p.tabs.filter(f=>f!==file);openFile(file===path?p.tabs.at(-1):path)};
+      t.append(x);
+    }
+  }
+  $('#tabs .on').scrollIntoView({block:'nearest',inline:'nearest'});
+  renderTree();outline();position();save();cm.focus();
+}
+function renderTree(){
+  id('tree').replaceChildren();
+  function folder(path,depth){
+    const closed=folded.has(path);
+    const b=button(id('tree'),icon(closed?'chevron-right':'chevron-down')+icon(closed?'folder':'folder-open')+(path?base(path):db.name),()=>{
+      closed?folded.delete(path):folded.add(path);renderTree();
+    });
+    b.style.paddingLeft=10+16*depth+'px';
+    if(closed)return;
+    const prefix=path?path+'/':'';
+    const paths=Object.keys(p.files).filter(f=>f.startsWith(prefix)).sort();
+    const dirs=new Set(paths.map(f=>f.slice(prefix.length)).filter(f=>f.includes('/')).map(f=>f.split('/')[0]));
+    for(const dir of dirs)folder(prefix+dir,depth+1);
+    for(const file of paths.filter(f=>!f.slice(prefix.length).includes('/'))){
+      const el=button(id('tree'),badge(file)+base(file),()=>{openFile(file);if(innerWidth<=850)sidebar(false)});
+      el.style.paddingLeft=34+16*depth+'px';if(file===p.active)el.className='on';
+    }
+  }
+  folder('',0);lucide.createIcons();
+}
+function position(){const c=cm.getCursor();id('pos').textContent='Z '+(c.line+1)+', Sp '+(c.ch+1)}
+function outline(){
+  id('symbols').replaceChildren();
+  if(lang(p.active)==='D')cm.eachLine(l=>{
+    const m=l.text.match(/^\s*(module|struct|class|unittest|(?:void|int|bool|string|auto))\b\s*([\w.]*)/);
+    if(m&&(['module','struct','class','unittest'].includes(m[1])||l.text.includes('(')&&!l.text.includes('=')))
+      button(id('symbols'),icon(m[1]==='module'?'box':m[1]==='unittest'?'flask-conical':'braces')+(m[2]||m[1]),()=>{cm.setCursor(cm.getLineNumber(l),0);cm.focus()});
+  });
+  lucide.createIcons();
+}
+function validate(){
+  errors=[];
+  try{
+    const manifest=JSON.parse(p.files['dub.json']);
+    if(typeof manifest?.name!=='string'||!manifest.name.trim())errors.push('dub.json braucht einen Projektnamen.');
+    if(manifest?.targetType!=='executable')errors.push('Diese Vorlage erwartet targetType „executable“.');
+  }catch{errors.push('dub.json enthält ungültiges JSON.')}
+  if(!/\b(?:void|int)\s+main\s*\(/.test(p.files['source/app.d']))errors.push('Kein main-Einstieg in source/app.d erkannt.');
+  log();
+}
+function log(){
+  id('issues').textContent='Probleme ('+errors.length+')';
+  for(const k of ['output','issues'])id(k).classList.toggle('on',mode===k);
+  const el=id('log');el.replaceChildren();
+  if(mode==='output')el.textContent='› Projektprüfung · '+db.name+'\n  dub.json (JSON, name, targetType) · source/app.d (main)\n';
+  if(errors.length)for(const e of errors)button(el,icon('alert-circle')+e,()=>openFile(e.startsWith('dub')?'dub.json':'source/app.d'));
+  else{const span=document.createElement('span');span.className='good';span.textContent='✓ Keine Auffälligkeiten · lokale Prüfung ohne Compiler';el.append(span)}
+  lucide.createIcons();
+}
+function panel(show){id('panel').hidden=!show;cm.refresh()}
+for(const k of ['output','issues'])id(k).onclick=()=>{mode=k;log()};
+id('toggle').onclick=()=>panel(id('panel').hidden);
+id('hide').onclick=()=>panel(false);
+id('check').onclick=()=>{mode='output';panel(true);validate();id('log').prepend(new Date().toLocaleTimeString('de-DE')+' ')};
+cm.on('change',()=>{p.files[p.active]=cm.getValue();save();outline();validate()});
+cm.on('cursorActivity',position);
+id('save').onclick=()=>{save();if(id('state').textContent==='Lokal gespeichert')id('state').textContent+=' ✓'};
+function sidebar(show){$('aside').hidden=!show;id('files').classList.toggle('on',show);cm.refresh()}
+id('files').onclick=()=>sidebar($('aside').hidden);
+const dialog=$('dialog'), body=id('body');
+id('cancel').onclick=()=>dialog.close();
+function modal(title,placeholder,submit){
+  $('dialog b').textContent=title;body.replaceChildren();
+  const field=document.createElement('input');field.placeholder=placeholder;field.required=true;field.maxLength=120;
+  field.oninput=()=>field.setCustomValidity('');body.append(field);
+  $('form').onsubmit=e=>{e.preventDefault();const error=submit(field.value.trim());if(error){field.setCustomValidity(error);field.reportValidity()}};
+  dialog.showModal();return field;
+}
+function confirmButton(label){const b=button(body,label,null);b.type='submit';b.className='primary'}
+id('add').onclick=()=>{
+  modal('Neue Datei','source/domain/order.d',path=>{
+    if(!/^[a-zA-Z0-9_][\w.-]*(\/[a-zA-Z0-9_][\w.-]*)*$/.test(path)||Object.keys(p.files).some(f=>f===path||f.startsWith(path+'/')||path.startsWith(f+'/'))||path in Object.prototype)return 'Ungültiger oder bereits belegter Pfad.';
+    p.files[path]='';folded.clear();dialog.close();openFile(path);
+  });confirmButton('Datei anlegen');
+};
+function selectProject(name){
+  dialog.close();db.name=name;p=db.projects[name];docs.clear();folded.clear();openFile(p.active);validate();
+}
+id('spaces').onclick=id('project').onclick=()=>{
+  modal('Lokale Projekte','neues-projekt',name=>{
+    if(!/^[a-z][a-z0-9-]{0,31}$/.test(name)||name in db.projects)return 'Freien Namen mit Kleinbuchstaben, Zahlen und Bindestrichen wählen.';
+    db.projects[name]=create(name);selectProject(name);
+  });
+  confirmButton('D-Projekt anlegen');body.append(document.createElement('hr'));
+  for(const name of Object.keys(db.projects))button(body,icon('box')+name,()=>selectProject(name));
+  lucide.createIcons();
+};
+id('search').onclick=()=>{
+  const field=modal('Im Projekt suchen','Suchbegriff',()=>results.firstChild?.click());
+  const results=document.createElement('div');body.append(results);
+  field.oninput=()=>{
+    results.replaceChildren();if(!field.value)return;
+    for(const [file,src] of Object.entries(p.files))src.split('\n').forEach((line,i)=>{
+      if(results.childElementCount<100&&line.toLowerCase().includes(field.value.toLowerCase())){
+        const b=button(results,'',()=>{dialog.close();openFile(file,i)});
+        b.textContent=file+':'+(i+1)+' · '+line.trim();b.style.whiteSpace='normal';
+      }
+    });
+    if(!results.children.length)results.textContent='Keine Treffer';
+  };
+};
+function font(){cm.getWrapperElement().style.fontSize=db.font+'px';cm.refresh()}
+id('settings').onclick=()=>{
+  const f=modal('Schriftgröße in Pixeln','12 bis 24',v=>{db.font=Number(v);font();save();dialog.close()});
+  f.type='number';f.min=12;f.max=24;f.value=db.font;confirmButton('Übernehmen');
+};
+id('zip').onclick=()=>{
+  const entries=Object.fromEntries(Object.entries(p.files).map(([path,src])=>[db.name+'/'+path,fflate.strToU8(src)]));
+  const a=document.createElement('a');a.download=db.name+'.zip';a.href=URL.createObjectURL(new Blob([fflate.zipSync(entries)],{type:'application/zip'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+};
+sidebar(innerWidth>850);font();openFile(p.active);validate();
