@@ -1,0 +1,7 @@
+name "uim-studio"
+description "Local web workspace for D and UIM"
+targetType "executable"
+targetPath "bin"
+dependency "vibe-d" version="~>0.10.7"
+dependency "uim-foundation" version="==0.3.0"
+dependency "uim-framework" version="==26.12.4"
