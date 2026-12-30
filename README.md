@@ -12,6 +12,8 @@ Oben über den Projektnamen ein D-Projekt anlegen. Im Explorer neue Dateien mit 
 
 Prüfen kontrolliert das JSON, zwei Manifestfelder und per Textmuster den Einstiegspunkt der Vorlage. Kommentare können das Ergebnis verfälschen. Nach dem Export das Projekt in einer eigenen D-Umgebung mit dub test und dub run prüfen.
 
+Code lässt sich neben den Zeilennummern einklappen. F9 klappt den Block am Cursor ein oder aus, Umschalt+F9 klappt alles ein und Strg+F9 alles aus.
+
 ## Ausblick
 
 Für semantische Diagnosen ist serve-d per LSP vorgesehen. Eine Anbindung von uim-developer soll ebenfalls nur fest definierte Aktionen anbieten.
@@ -54,7 +56,13 @@ Die Werkzeuge erscheinen links in der Leiste, sobald die Seite vom lokalen Serve
 - **Kompilieren, Starten und Debuggen** (F5): Compiler und Build-Typ wählen, Argumente und Standardeingabe angeben. Haltepunkte per Klick neben die Zeilennummer setzen.
 - **Analyse**: Module, Importe und Verwendungen aller Deklarationen. Umschalt+F12 zeigt die Verwendungen des Namens am Cursor. Namen werden ohne Typinferenz aufgelöst, mehrdeutige Treffer sind markiert.
 - **Dokumentation**: aus Ddoc-Kommentaren erzeugtes Markdown, als docs/API.md im Projekt speichern oder herunterladen.
-- **Sprachen**: Sprachen für das Projekt auswählen und eigene anlegen. Mitgelieferte Sprachen sind nicht änderbar.
+- **Code-Snippets** (Strg+Leertaste): eigene Snippets anlegen, auch aus der Auswahl im Editor. Im Editor das Kürzel tippen und Tab drücken. Tab springt zur nächsten Stelle, Esc beendet.
+- **Projektvorlagen**: das aktuelle Projekt als Vorlage speichern und neue Projekte daraus anlegen. Die Vorlage ist auch im Dialog für neue Projekte wählbar.
+- **Sprachen**: Sprachen für das Projekt auswählen und eigene anlegen. Mitgelieferte Sprachen, Snippets und Vorlagen sind nicht änderbar.
+
+In Snippets markiert ${1:Text} eine Stelle zum Ausfüllen. Gleiche Nummern werden gemeinsam geändert, ${0} ist die letzte Cursorposition. In Vorlagen steht {{name}} für den Projektnamen und {{module}} für den Namen als D-Bezeichner. Beim Speichern eines Projekts als Vorlage wird nur der Name in der Paketbeschreibung automatisch ersetzt.
+
+Die Build-Ansicht wechselt zwischen dub.json und dub.sdl. DUB wandelt die Datei um, dabei gehen Kommentare und Formatierung verloren. Sind beide Dateien vorhanden, gilt dub.json.
 
 Die gewählten Sprachen und der Compiler stehen in uim-studio.json im Projekt.
 
@@ -105,6 +113,12 @@ Platzhalter sind {executable}, {mode}, {output} und {sources}. Ein optionaler Be
 | POST /api/v1/languages | 201 angelegt, 409 Kennung oder Endung belegt |
 | PUT /api/v1/languages/{id} | Sprache geändert, 409 bei mitgelieferten |
 | DELETE /api/v1/languages/{id} | Sprache gelöscht, 409 bei mitgelieferten |
+| GET, POST /api/v1/snippets | Liste der Snippets, neues Snippet wie bei Sprachen |
+| PUT, DELETE /api/v1/snippets/{id} | Snippet ändern oder löschen wie bei Sprachen |
+| GET, POST /api/v1/templates | Liste der Vorlagen ohne Dateien, neue Vorlage |
+| GET, PUT, DELETE /api/v1/templates/{id} | Vorlage mit Dateien lesen, ändern oder löschen |
+| POST /api/v1/templates/{id}/projects | Dateien eines neuen Projekts für den Namen in name |
+| POST /api/v1/recipes | Umgewandelte Paketbeschreibung, 409 bei gleichem Format |
 | GET /api/v1/compilers | Compiler mit Verfügbarkeit und Version |
 | POST /api/v1/builds | Ergebnis von Build und Programm mit Diagnosen |
 | POST /api/v1/debug | 201 Sitzung gestartet, 422 Build fehlgeschlagen |
@@ -114,11 +128,11 @@ Platzhalter sind {executable}, {mode}, {output} und {sources}. Ein optionaler Be
 
 Alle API-Aufrufe benötigen den Header X-UIM-Studio mit dem Wert 1. POST und PUT erwarten application/json. Ungültige Angaben ergeben 400, unbekannte Namen 404. 503 bedeutet, dass ein Compiler fehlt oder ein anderer Vorgang läuft.
 
-Eine Sicherung ist ein Objekt aus relativen Pfaden und Textinhalten. Maximal 256 Dateien und 1 MiB pro Sicherung einschließlich JSON. dub.json und source/app.d sind erforderlich. Auch unfertige Dateien können gesichert werden.
+Eine Sicherung ist ein Objekt aus relativen Pfaden und Textinhalten. Maximal 256 Dateien und 1 MiB pro Sicherung einschließlich JSON. source/app.d und dub.json oder dub.sdl sind erforderlich. Auch unfertige Dateien können gesichert werden.
 
-Eine Sprache hat die Felder id, name, extensions, editorMode und fileTemplate.
+Eine Sprache hat die Felder id, name, extensions, editorMode und fileTemplate. Ein Snippet hat id, name, language, prefix und text, ohne language gilt es für alle Sprachen. Eine Vorlage hat id, name, description und files.
 
-Builds, Debugger, Analyse und Dokumentation erwarten das Projekt mit name und files. Für files gelten dieselben Regeln wie für Sicherungen. Weitere Felder:
+Builds, Debugger, Analyse, Dokumentation und recipes erwarten das Projekt mit name und files. Für files gelten dieselben Regeln wie für Sicherungen. Weitere Felder:
 
 | Feld | Aufruf | Bedeutung |
 | --- | --- | --- |
@@ -127,6 +141,7 @@ Builds, Debugger, Analyse und Dokumentation erwarten das Projekt mit name und fi
 | mode | builds | debug oder release |
 | arguments | builds, debug | Liste von Programmargumenten |
 | input | builds, debug | Standardeingabe, höchstens 64 KiB |
+| format | recipes | Zielformat json oder sdl |
 | breakpoints | debug | Liste wie source/app.d:12 |
 
 Befehle des Debuggers sind next, step, finish, continue, pause und stop.

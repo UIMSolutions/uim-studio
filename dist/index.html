@@ -2,21 +2,22 @@
 <html lang="de" data-bs-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'>
 <title>UIM Studio</title>
-<link rel="stylesheet" href="vendor/tabler.min.css"><link rel="stylesheet" href="vendor/codemirror.css"><link rel="stylesheet" href="studio.css"></head>
+<link rel="stylesheet" href="vendor/tabler.min.css"><link rel="stylesheet" href="vendor/codemirror.css"><link rel="stylesheet" href="vendor/foldgutter.css"><link rel="stylesheet" href="studio.css"></head>
 <body>
 <header><strong><svg width="29" height="30" viewBox="0 0 32 32"><path fill="#ad9aff" d="M2 5l7-3v17l7 4 7-4V9l7-4v18l-14 8-14-8Z"/><path fill="#795af6" d="M12 5l8-4v16l-4 2-4-2Z"/></svg> UIM Studio</strong>
 <button id="project"></button>
 <div class="tools"><button id="save" title="Speichern (Strg+S)"><i data-lucide="save"></i></button><button id="zip" title="Projekt als ZIP exportieren"><i data-lucide="download"></i></button><button id="check"><i data-lucide="list-checks"></i>Prüfen</button></div></header>
-<main><nav><button id="files" title="Explorer"><i data-lucide="files"></i></button><button id="search" title="Projektsuche"><i data-lucide="search"></i></button><button id="spaces" title="Projekte"><i data-lucide="blocks"></i></button><span id="server-tools" hidden><button data-tool="build" title="Kompilieren, Starten und Debuggen"><i data-lucide="play"></i></button><button data-tool="analysis" title="Analyse (Umschalt+F12: Verwendungen des Namens am Cursor)"><i data-lucide="network"></i></button><button data-tool="documentation" title="Dokumentation"><i data-lucide="book-open"></i></button><button data-tool="languages" title="Sprachen"><i data-lucide="languages"></i></button></span><button id="settings" title="Editor-Einstellungen"><i data-lucide="settings"></i></button></nav>
+<main><nav><button id="files" title="Explorer"><i data-lucide="files"></i></button><button id="search" title="Projektsuche"><i data-lucide="search"></i></button><button id="spaces" title="Projekte"><i data-lucide="blocks"></i></button><span id="server-tools" hidden><button data-tool="build" title="Kompilieren, Starten und Debuggen"><i data-lucide="play"></i></button><button data-tool="analysis" title="Analyse (Umschalt+F12: Verwendungen des Namens am Cursor)"><i data-lucide="network"></i></button><button data-tool="documentation" title="Dokumentation"><i data-lucide="book-open"></i></button><button data-tool="snippets" title="Code-Snippets (Strg+Leertaste)"><i data-lucide="code-xml"></i></button><button data-tool="templates" title="Projektvorlagen"><i data-lucide="layout-template"></i></button><button data-tool="languages" title="Sprachen"><i data-lucide="languages"></i></button></span><button id="settings" title="Editor-Einstellungen"><i data-lucide="settings"></i></button></nav>
 <aside><div class="heading">Explorer<button id="add" title="Neue Datei"><i data-lucide="file-plus-2"></i></button></div><div id="tree"></div>
 <div class="heading outline">Gliederung</div><div id="symbols"></div></aside>
 <section><div id="tabs"></div><div id="crumb"></div><div id="editor"></div>
 <div id="panel"><div class="bar"><button id="output">Ausgabe</button><button id="issues">Probleme</button><button id="hide" title="Ausblenden"><i data-lucide="chevron-down"></i></button></div><div id="log"></div></div></section>
 <div id="tool" role="region" aria-label="Werkzeug" hidden><button id="tool-close" title="Werkzeug schließen"><i data-lucide="x"></i></button><div id="tool-message" aria-live="polite"></div><div id="tool-content"></div></div></main>
-<footer><button id="toggle"><i data-lucide="panel-bottom"></i>Konsole</button><span id="state"></span><span id="pos"></span><span>UTF-8</span><span id="lang"></span></footer>
+<footer><button id="toggle"><i data-lucide="panel-bottom"></i>Konsole</button><span id="state"></span><span id="pos"></span><span>UTF-8</span><span id="lang"></span><button id="fold" title="Alles einklappen (Umschalt+F9)"><i data-lucide="chevrons-down-up"></i></button><button id="unfold" title="Alles ausklappen (Strg+F9)"><i data-lucide="chevrons-up-down"></i></button></footer>
 <dialog><form><div class="heading"><b></b><button type="button" id="cancel" title="Schließen"><i data-lucide="x"></i></button></div><div id="body"></div></form></dialog>
 <script src="vendor/lucide.min.js"></script><script src="vendor/fflate.js"></script><script src="vendor/codemirror.js"></script>
 <script src="vendor/d.js"></script><script src="vendor/javascript.js"></script><script src="vendor/markdown.js"></script>
 <script src="vendor/closebrackets.js"></script><script src="vendor/matchbrackets.js"></script><script src="vendor/active-line.js"></script>
+<script src="vendor/foldcode.js"></script><script src="vendor/foldgutter.js"></script><script src="vendor/brace-fold.js"></script><script src="vendor/comment-fold.js"></script><script src="vendor/markdown-fold.js"></script>
 <script src="studio.js"></script><script src="snapshots.js"></script>
-<script src="vendor/htmx.min.js"></script><script src="tools.js"></script></body></html>
+<script src="vendor/htmx.min.js"></script><script src="snippets.js"></script><script src="tools.js"></script></body></html>

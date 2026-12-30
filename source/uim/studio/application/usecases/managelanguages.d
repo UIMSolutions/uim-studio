@@ -5,7 +5,7 @@ import std.exception : enforce;
 import uim.studio.application.dtos.project;
 import uim.studio.domain.entities.language;
 import uim.studio.domain.exceptions.errors;
-import uim.studio.ports.repositories.languages;
+import uim.studio.ports.repositories.items;
 
 /// A language from the point of view of one project.
 struct ProjectLanguage {

@@ -27,7 +27,24 @@ bool validPath(string path) {
     return path.length != 0;
 }
 
+/// Whether these files form a project: a recipe, an entry module and unambiguous paths.
+bool validFileSet(const string[string] files) {
+    import std.string : startsWith;
+
+    if (files.length > 256 || ("dub.json" !in files && "dub.sdl" !in files) || "source/app.d" !in files)
+        return false;
+    size_t bytes;
+    foreach (path, content; files) {
+        if (!validPath(path)) return false;
+        foreach (other; files.byKey) if (other.startsWith(path ~ "/")) return false;
+        bytes += path.length + content.length;
+    }
+    return bytes <= maxBytes;
+}
+
 unittest {
+    assert(validFileSet(["dub.sdl": "", "source/app.d": ""]) && !validFileSet(["source/app.d": ""]));
+    assert(!validFileSet(["dub.json": "", "source/app.d": "", "source": ""]));
     assert(validName("neko-1") && validPath("source/domain/material.d"));
     foreach (s; ["../x", "/tmp", "a//b", "a/..", "a\\b", "a:b", "<img>", "__proto__", ""])
         assert(!validPath(s));
