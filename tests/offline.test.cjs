@@ -10,7 +10,7 @@ test('HTML loads only bundled scripts and styles', () => {
   assert.ok(paths.includes('studio.js'));
   assert.ok(paths.includes('studio.css'));
   for (const path of paths) {
-    assert.match(path, /^(vendor\/)?[a-z0-9.-]+\.(js|css)$/);
+    assert.match(path, /^(logo\.png|(vendor\/)?[a-z0-9.-]+\.(js|css))$/);
     const content = fs.readFileSync('dist/' + path, 'utf8');
     assert.ok(content.trim().length);
     if (path.endsWith('.js')) new Script(content, { filename: path });

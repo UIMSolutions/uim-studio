@@ -51,7 +51,7 @@ modules:
       - mkdir -p /app/share/uim-studio && cp -r dist /app/share/uim-studio/
       - install -Dm644 -t /app/share/applications io.github.UIMSolutions.UIMStudio.desktop
       - install -Dm644 -t /app/share/metainfo io.github.UIMSolutions.UIMStudio.metainfo.xml
-      - install -Dm644 -t /app/share/icons/hicolor/scalable/apps io.github.UIMSolutions.UIMStudio.svg
+      - install -Dm644 -t /app/share/icons/hicolor/256x256/apps io.github.UIMSolutions.UIMStudio.png
     sources:
       - type: dir
         path: ../../source
@@ -71,7 +71,7 @@ modules:
       - type: file
         path: io.github.UIMSolutions.UIMStudio.metainfo.xml
       - type: file
-        path: io.github.UIMSolutions.UIMStudio.svg
+        path: io.github.UIMSolutions.UIMStudio.png
       - type: script
         dest-filename: uim-studio-desktop.sh
         commands:

@@ -4,12 +4,14 @@ html(lang="de", data-bs-theme="dark")
     meta(charset="utf-8")
     meta(name="viewport", content="width=device-width,initial-scale=1")
     title Anmelden · UIM Studio
+    link(rel="icon", type="image/png", href="/logo.png")
     link(rel="stylesheet", href="/vendor/tabler.min.css")
     link(rel="stylesheet", href="/login.css")
   body
     main.card
       form.card-body(method="post", action="/login")
-        h1.card-title UIM Studio
+        img.logo(src="/logo.png", width="96", height="96", alt="")
+        h1.card-title.text-center UIM Studio
         - if (message.length)
           .alert.alert-danger(role="alert")= message
         label.form-label(for="tenant") Mandant
