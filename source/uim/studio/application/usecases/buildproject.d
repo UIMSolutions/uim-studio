@@ -1,0 +1,179 @@
+module uim.studio.application.usecases.buildproject;
+
+import std.algorithm : filter;
+import std.array : array;
+import std.exception : enforce;
+import uim.studio.application.dtos.project;
+import uim.studio.application.usecases.managelanguages;
+import uim.studio.domain.exceptions.errors;
+import uim.studio.domain.services.diagnostics;
+import uim.studio.domain.types.debugging;
+import uim.studio.domain.types.toolchain;
+import uim.studio.ports.gateways.toolchain;
+
+/// Compiles, runs, tests and debugs projects with one of the configured compilers.
+final class BuildProject {
+    private Compiler[] compilers;
+    private Toolchain toolchain;
+    private Debugger debugger;
+    private ManageLanguages languages;
+    private bool isBusy;
+
+    this(Compiler[] compilers, Toolchain toolchain, Debugger debugger, ManageLanguages languages) {
+        this.compilers = compilers;
+        this.toolchain = toolchain;
+        this.debugger = debugger;
+        this.languages = languages;
+    }
+
+    CompilerStatus[] list() {
+        CompilerStatus[] result;
+        foreach (compiler; compilers) result ~= toolchain.status(compiler);
+        return result;
+    }
+
+    /// Compilers for the languages that the project uses.
+    CompilerStatus[] forProject(Project project) {
+        import std.algorithm : canFind, map;
+
+        const enabled = languages.forProject(project).filter!(item => item.isEnabled)
+            .map!(item => item.language.id).array;
+        return list.filter!(item => enabled.canFind(item.compiler.language)).array;
+    }
+
+    bool canDebug() { return debugger.isAvailable; }
+
+    BuildResult execute(Project project, string compiler, BuildAction action, BuildMode mode, ProgramInput input) {
+        auto job = prepare(project, compiler, mode, input);
+        enforce!UnavailableException(!debugger.isActive, "Bitte zuerst den Debugger beenden.");
+        lock();
+        scope(exit) isBusy = false;
+
+        BuildResult result;
+        result.action = action;
+        if (action == BuildAction.test) {
+            enforce!ValidationException(job.compiler.testCommand.length,
+                job.compiler.name ~ " hat keinen Testlauf.");
+            result.build = toolchain.test(job);
+        } else {
+            result.build = toolchain.build(job);
+            if (action == BuildAction.run && result.build.isSuccess) {
+                result.program = toolchain.run(job, input);
+                result.hasRun = true;
+            }
+        }
+        result.diagnostics = parseDiagnostics(result.build.output);
+        return result;
+    }
+
+    /// Compile the project and start it in the debugger.
+    /// Params:
+    ///   build = receives the compiler output. The result only counts if the build succeeded.
+    DebugState startDebugging(Project project, string compiler, ProgramInput input, Breakpoint[] breakpoints,
+        out BuildResult build) {
+        auto job = prepare(project, compiler, BuildMode.debug_, input);
+        enforce!UnavailableException(debugger.isAvailable, "Der Debugger gdb ist nicht installiert.");
+        enforce!ValidationException(breakpoints.length <= 100, "Höchstens 100 Haltepunkte sind möglich.");
+        foreach (breakpoint; breakpoints)
+            enforce!ValidationException(breakpoint.file in project.files && breakpoint.line > 0,
+                "Ein Haltepunkt gehört zu keiner Projektdatei.");
+        enforce!UnavailableException(!debugger.isActive, "Es läuft bereits eine Debug-Sitzung.");
+        lock();
+        scope(exit) isBusy = false;
+        build.build = toolchain.build(job);
+        build.diagnostics = parseDiagnostics(build.build.output);
+        return build.build.isSuccess ? debugger.start(job, input, breakpoints) : DebugState.init;
+    }
+
+    DebugState control(string session, DebugCommand command) {
+        lock();
+        scope(exit) isBusy = false;
+        return debugger.execute(session, command);
+    }
+
+    /// End programs that are being debugged.
+    void close() { debugger.close(); }
+
+    /// Commands share directories and the debugger, so there is only one at a time.
+    private void lock() {
+        enforce!UnavailableException(!isBusy, "Ein anderer Vorgang läuft noch.");
+        isBusy = true;
+    }
+
+    private BuildJob prepare(Project project, string id, BuildMode mode, ProgramInput input) {
+        enforce!ValidationException(input.standardInput.length <= 65_536, "Die Eingabe ist größer als 64 KiB.");
+        enforce!ValidationException(input.arguments.length <= 64, "Höchstens 64 Argumente sind möglich.");
+        foreach (argument; input.arguments) {
+            import std.string : indexOf;
+            enforce!ValidationException(argument.length <= 4096 && argument.indexOf('\0') < 0,
+                "Ein Argument ist ungültig.");
+        }
+        foreach (compiler; compilers) {
+            if (compiler.id != id) continue;
+            const status = toolchain.status(compiler);
+            enforce!UnavailableException(status.isAvailable, compiler.name ~ ": " ~ status.details);
+            auto sources = project.filesWith(languages.get(compiler.language).extensions);
+            enforce!ValidationException(sources.length, "Das Projekt hat keine Dateien für " ~ compiler.name ~ ".");
+            return BuildJob(project.name, project.files, sources, compiler, mode);
+        }
+        throw new NotFoundException("Den Compiler " ~ id ~ " gibt es nicht.");
+    }
+}
+
+version (unittest) private final class FakeTools : Toolchain, Debugger {
+    int exitCode;
+    bool active;
+    string[] calls;
+
+    CompilerStatus status(Compiler compiler) {
+        return CompilerStatus(compiler, compiler.id != "gdc", "nicht installiert");
+    }
+    CommandResult build(BuildJob job) {
+        calls ~= "build " ~ job.compiler.id;
+        return CommandResult(exitCode, exitCode ? "source/app.d(1,2): Error: x" : "");
+    }
+    CommandResult test(BuildJob job) { calls ~= "test"; return CommandResult(0); }
+    CommandResult run(BuildJob job, ProgramInput input) { calls ~= "run"; return CommandResult(3); }
+    bool isAvailable() { return true; }
+    DebugState start(BuildJob, ProgramInput, Breakpoint[]) { active = true; return DebugState("s"); }
+    DebugState execute(string, DebugCommand) { active = false; return DebugState("s", DebugStatus.finished); }
+    bool isActive() { return active; }
+    void close() { active = false; }
+}
+
+unittest {
+    import std.exception : assertThrown;
+    import uim.studio.persistence.repositories.memory : MemoryLanguages;
+
+    auto tools = new FakeTools;
+    auto builder = new BuildProject(defaultCompilers, tools, tools, new ManageLanguages(new MemoryLanguages));
+    auto project = Project("demo", ["source/app.d": "", "dub.json": "{}"]);
+    ProgramInput input;
+    BuildResult execute(string compiler, BuildAction action) {
+        return builder.execute(project, compiler, action, BuildMode.debug_, input);
+    }
+
+    auto result = execute("ldc2", BuildAction.run);
+    assert(tools.calls == ["build ldc2", "run"] && result.hasRun && result.program.exitCode == 3);
+    execute("dmd", BuildAction.test);
+    assert(tools.calls[$ - 1] == "test");
+    tools.exitCode = 1;
+    result = execute("dmd", BuildAction.run);
+    assert(!result.hasRun && result.diagnostics.length == 1);
+    assertThrown!UnavailableException(execute("gdc", BuildAction.compile));
+    assertThrown!NotFoundException(execute("rm", BuildAction.compile));
+
+    BuildResult build;
+    assert(builder.startDebugging(project, "dmd", input, null, build).session is null);
+    tools.exitCode = 0;
+    assertThrown!ValidationException(
+        builder.startDebugging(project, "dmd", input, [Breakpoint("/etc/passwd", 1)], build));
+    assert(builder.startDebugging(project, "dmd", input, [Breakpoint("source/app.d", 1)], build).session == "s");
+    assertThrown!UnavailableException(execute("dmd", BuildAction.compile));
+    builder.control("s", DebugCommand.stop);
+    execute("dmd", BuildAction.compile);
+
+    assert(builder.forProject(project).length == 3);
+    project.files[projectFile] = `{"languages":["json"]}`;
+    assert(builder.forProject(project).length == 0);
+}

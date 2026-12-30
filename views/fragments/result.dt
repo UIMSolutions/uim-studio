@@ -1,0 +1,26 @@
+- import uim.studio.domain.types.toolchain;
+- import std.conv : to;
+- void state(const CommandResult command, string title)
+  .d-flex.align-items-center.gap-2.mb-1
+    h3.m-0= title
+    - if (command.isTimeout)
+      span.badge.bg-red-lt Zeit überschritten
+    - else if (command.isTruncated)
+      span.badge.bg-red-lt Zu viel Ausgabe
+    - else
+      span.badge(class="#{command.exitCode == 0 ? \"bg-green-lt\" : \"bg-red-lt\"}") Exit-Code #{command.exitCode}
+- if (result.diagnostics.length)
+  table.table.table-sm
+    tbody
+      - foreach (item; result.diagnostics)
+        tr
+          td
+            span.badge(class="#{item.severity == Severity.error ? \"bg-red-lt\" : item.severity == Severity.warning ? \"bg-yellow-lt\" : \"bg-blue-lt\"}")= item.severity == Severity.error ? "Fehler" : item.severity == Severity.warning ? "Warnung" : "Hinweis"
+          td
+            a(href="#", data-file="#{item.location.file}", data-line="#{item.location.line}") #{item.location.file}:#{item.location.line}
+          td.text-break= item.message
+- if (result.hasRun)
+  - state(result.program, "Programm");
+  pre.tool-output= result.program.output.length ? result.program.output : "Keine Ausgabe"
+- state(result.build, result.action == BuildAction.test ? "Tests" : "Build");
+pre.tool-output= result.build.output.length ? result.build.output : "Keine Ausgabe"

@@ -1,0 +1,90 @@
+- import uim.studio.domain.enumerations.symbols;
+h2.tool-title Analyse
+p.text-secondary #{report.modules.length} Module · #{report.identifiers.length} Bezeichner · #{unused} ungenutzt. Namen werden ohne Typinferenz aufgelöst.
+- foreach (problem; report.problems)
+  .alert.alert-warning
+    a(href="#", data-file="#{problem.file}", data-line="#{problem.line}") #{problem.file}:#{problem.line}
+    |  #{problem.message}
+h3 Module
+table.table.table-sm
+  thead
+    tr
+      th Modul
+      th Importiert
+      th Verwendet von
+  tbody
+    - foreach (item; report.modules)
+      tr
+        td
+          a(href="#", data-file="#{item.file}", data-line="1")= item.name
+          .text-secondary #{item.lines} Zeilen
+        td
+          - foreach (name; item.imports)
+            div= name
+          - foreach (name; item.externalImports)
+            .text-secondary= name
+        td
+          - foreach (name; item.importedBy)
+            div= name
+          - if (!item.importedBy.length)
+            span.text-secondary –
+h3 Deklarationen
+form#analysis-form.row.g-2.mb-2(hx-post="/ui/analysis", hx-target="#tool-content")
+  .col
+    input.form-control(name="text", value="#{text}", aria-label="Name", placeholder="Name oder Modul")
+  .col-auto
+    select.form-select(name="usage", aria-label="Verwendung")
+      option(value="") Alle
+      option(value="used", selected="#{usage == \"used\"}") Verwendet
+      option(value="unused", selected="#{usage == \"unused\"}") Ungenutzt
+  .col-auto.d-flex.align-items-center
+    label.form-check.m-0
+      input.form-check-input(type="checkbox", name="locals", value="true", checked="#{showsLocals == true}")
+      span.form-check-label Lokale
+  .col-auto
+    button.btn.btn-primary(type="submit") Filtern
+- if (total > found.length)
+  p.text-secondary Die ersten #{found.length} von #{total} Treffern.
+- if (!found.length)
+  p Keine Treffer
+- else
+  table.table.table-sm
+    thead
+      tr
+        th Deklaration
+        th Status
+        th Verwendungen
+    tbody
+      - foreach (item; found)
+        tr
+          td.text-break
+            a(href="#", data-file="#{item.file}", data-line="#{item.line}")= item.qualifiedName
+            .text-secondary #{item.kind.label} · #{item.moduleName}
+          td
+            - final switch (item.usage)
+              - case UsageStatus.used:
+                span.badge.bg-green-lt verwendet
+                - break;
+              - case UsageStatus.testOnly:
+                span.badge.bg-yellow-lt nur in Tests
+                - break;
+              - case UsageStatus.implicit:
+                span.badge.bg-blue-lt(title="#{item.reason}") implizit
+                - break;
+              - case UsageStatus.publicUnused:
+                span.badge.bg-blue-lt öffentlich
+                - break;
+              - case UsageStatus.unused:
+                span.badge.bg-red-lt ungenutzt
+                - break;
+            - if (item.isUncertain)
+              .text-secondary(title="Der Name kann auch eine andere Deklaration meinen") mehrdeutig
+          td
+            - if (item.locations.length)
+              details
+                summary #{item.references + item.testReferences}
+                - foreach (location; item.locations)
+                  div
+                    a(href="#", data-file="#{location.file}", data-line="#{location.line}") #{location.file}:#{location.line}
+            - else
+              span.text-secondary 0

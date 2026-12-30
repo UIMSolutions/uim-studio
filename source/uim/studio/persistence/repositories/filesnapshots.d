@@ -1,13 +1,13 @@
-module uim.studio.infrastructure.disk;
+module uim.studio.persistence.repositories.filesnapshots;
 
 import std.file;
 import std.path : buildPath, baseName;
 import std.string : endsWith;
 import std.uuid : randomUUID;
-import uim.studio.domain.workspace;
-import uim.studio.ports.snapshots;
+import uim.studio.domain.types.workspace;
+import uim.studio.ports.repositories.snapshots;
 
-final class DiskSnapshots : SnapshotStore {
+final class FileSnapshots : SnapshotStore {
     private string root;
     this(string directory) {
         root = directory;
@@ -51,7 +51,7 @@ final class DiskSnapshots : SnapshotStore {
 
 unittest {
     auto root = buildPath(tempDir(), randomUUID().toString);
-    auto store = new DiskSnapshots(root);
+    auto store = new FileSnapshots(root);
     scope(exit) rmdirRecurse(root);
     auto id = WorkspaceId("test");
     assert(store.insert(id, "first"));

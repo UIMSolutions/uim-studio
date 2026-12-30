@@ -1,0 +1,188 @@
+module uim.studio.presentation.rest.controller;
+
+import std.algorithm : map;
+import std.array : array;
+import std.json;
+import uim.studio.application.dtos.project;
+import uim.studio.application.services.markdownrenderer;
+import uim.studio.application.usecases.managesnapshots;
+import uim.studio.container;
+import uim.studio.domain.entities.language;
+import uim.studio.domain.exceptions.errors;
+import uim.studio.domain.types.toolchain;
+import uim.studio.domain.types.workspace : maxBytes;
+import uim.studio.presentation.http.errors;
+import uim.studio.presentation.http.input;
+import uim.studio.presentation.rest.mapper;
+import uim.web.http.status : HttpStatus;
+import vibe.core.core : yield;
+import vibe.core.log : logError;
+import vibe.http.router;
+import vibe.http.server;
+import vibe.stream.operations : readAllUTF8;
+
+/// JSON interface under /api/v1. Requests and answers are described in the README.
+final class RestController {
+    private enum prefix = "/api/v1";
+    private Container container;
+
+    this(Container container) { this.container = container; }
+
+    void register(URLRouter router) {
+        router.get(prefix ~ "/snapshots/", guarded(&listSnapshots));
+        router.get(prefix ~ "/snapshots/:name", guarded(&loadSnapshot));
+        router.post(prefix ~ "/snapshots/:name", guarded(&saveSnapshot));
+        router.get(prefix ~ "/languages", guarded(&listLanguages));
+        router.post(prefix ~ "/languages", guarded(&createLanguage));
+        router.put(prefix ~ "/languages/:id", guarded(&updateLanguage));
+        router.delete_(prefix ~ "/languages/:id", guarded(&removeLanguage));
+        router.get(prefix ~ "/compilers", guarded(&listCompilers));
+        router.post(prefix ~ "/builds", guarded(&build));
+        router.post(prefix ~ "/debug", guarded(&startDebugging));
+        router.post(prefix ~ "/debug/:session/:command", guarded(&controlDebugger));
+        router.post(prefix ~ "/analysis", guarded(&analyze));
+        router.post(prefix ~ "/documentation", guarded(&document));
+        router.any(prefix ~ "/*", guarded((request, response) {
+            throw new NotFoundException("Unknown resource");
+        }));
+    }
+
+    private alias Handler = void delegate(HTTPServerRequest, HTTPServerResponse);
+
+    /// Turn failures into answers without internal details.
+    private static HTTPServerRequestDelegate guarded(Handler handler) {
+        return (HTTPServerRequest request, HTTPServerResponse response) @trusted {
+            try {
+                handler(request, response);
+            } catch (StudioException error) {
+                send(response, JSONValue(["error": error.msg]), statusOf(error));
+            } catch (JSONException error) {
+                send(response, JSONValue(["error": "Invalid JSON"]), HttpStatus.BadRequest);
+            } catch (HTTPStatusException error) {
+                throw error;
+            } catch (Exception error) {
+                logError("%s %s: %s", request.method, request.requestPath, error.msg);
+                send(response, JSONValue(["error": "Internal error"]), HttpStatus.InternalServerError);
+            }
+        };
+    }
+
+    private static void send(HTTPServerResponse response, JSONValue value, int status = HttpStatus.Ok) {
+        response.writeBody(value.toString(JSONOptions.doNotEscapeSlashes), status, "application/json");
+    }
+
+    private static string readText(HTTPServerRequest request, size_t limit) {
+        if (request.headers.get("Content-Type", "") != "application/json")
+            throw new HTTPStatusException(HttpStatus.UnsupportedMediaType, "JSON required");
+        return request.bodyReader.readAllUTF8(false, limit);
+    }
+
+    /// Object with `name`, `files` and further fields.
+    private static JSONValue readObject(HTTPServerRequest request) {
+        auto result = parseJSON(readText(request, 3 * maxBytes), 8);
+        if (result.type != JSONType.object) throw new ValidationException("Ein JSON-Objekt wird erwartet.");
+        return result;
+    }
+
+    private static string text(JSONValue json, string key) {
+        return key in json ? json[key].str : "";
+    }
+
+    private static string[] texts(JSONValue json, string key) {
+        return key in json ? json[key].array.map!(item => item.str).array : null;
+    }
+
+    private static Project projectOf(JSONValue json) {
+        return Project.parse(text(json, "name"), "files" in json ? json["files"].toString : "");
+    }
+
+    // Snapshots
+
+    private void listSnapshots(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, JSONValue(container.workspaces.list()));
+    }
+
+    private void loadSnapshot(HTTPServerRequest request, HTTPServerResponse response) {
+        const data = container.workspaces.load(request.params["name"]);
+        if (data is null) throw new NotFoundException("Not found");
+        response.writeBody(data, "application/json");
+    }
+
+    private void saveSnapshot(HTTPServerRequest request, HTTPServerResponse response) {
+        final switch (container.workspaces.save(request.params["name"], readText(request, maxBytes))) {
+            case SaveResult.created: response.writeBody("Created", HttpStatus.Created, "text/plain"); break;
+            case SaveResult.conflict: response.writeBody("Conflict", HttpStatus.Conflict, "text/plain"); break;
+            case SaveResult.invalid: response.writeBody("Invalid", HttpStatus.BadRequest, "text/plain"); break;
+        }
+    }
+
+    // Languages
+
+    private void listLanguages(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, JSONValue(container.languages.list.map!(item => toJson(item)).array));
+    }
+
+    private static Language languageOf(JSONValue json, string id) {
+        return Language(id, text(json, "name"), texts(json, "extensions"), text(json, "editorMode"),
+            text(json, "fileTemplate"));
+    }
+
+    private void createLanguage(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        container.languages.create(languageOf(json, text(json, "id")));
+        send(response, toJson(container.languages.get(text(json, "id"))), HttpStatus.Created);
+    }
+
+    private void updateLanguage(HTTPServerRequest request, HTTPServerResponse response) {
+        const id = request.params["id"];
+        container.languages.update(languageOf(readObject(request), id));
+        send(response, toJson(container.languages.get(id)));
+    }
+
+    private void removeLanguage(HTTPServerRequest request, HTTPServerResponse response) {
+        container.languages.remove(request.params["id"]);
+        response.writeVoidBody();
+    }
+
+    // Toolchain
+
+    private void listCompilers(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, JSONValue(container.builder.list.map!(item => toJson(item)).array));
+    }
+
+    private void build(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        send(response, toJson(container.builder.execute(projectOf(json), text(json, "compiler"),
+            parseAction(text(json, "action")), parseMode(text(json, "mode")),
+            ProgramInput(texts(json, "arguments"), text(json, "input")))));
+    }
+
+    private void startDebugging(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        BuildResult build;
+        auto state = container.builder.startDebugging(projectOf(json), text(json, "compiler"),
+            ProgramInput(texts(json, "arguments"), text(json, "input")),
+            parseBreakpoints(texts(json, "breakpoints")), build);
+        if (state.session.length) send(response, toJson(state), HttpStatus.Created);
+        else send(response, toJson(build), HttpStatus.UnprocessableContent);
+    }
+
+    private void controlDebugger(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, toJson(container.builder.control(request.params["session"],
+            parseCommand(request.params["command"]))));
+    }
+
+    // Analysis
+
+    private void analyze(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, toJson(container.analyzer.analyze(projectOf(readObject(request)), { yieldSafely(); })));
+    }
+
+    private void document(HTTPServerRequest request, HTTPServerResponse response) {
+        auto project = projectOf(readObject(request));
+        response.writeBody(renderMarkdown(project.name, container.analyzer.analyze(project, { yieldSafely(); })),
+            "text/markdown; charset=utf-8");
+    }
+
+    private static void yieldSafely() @trusted { yield(); }
+}

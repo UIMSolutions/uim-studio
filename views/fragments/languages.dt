@@ -1,0 +1,60 @@
+h2.tool-title Sprachen
+- if (notice.length)
+  .alert.alert-success(role="status")= notice
+p.text-secondary Angehakte Sprachen gehören zum Projekt. Die Auswahl steht in uim-studio.json und wird mit exportiert.
+table.table.table-sm.table-vcenter
+  thead
+    tr
+      th Projekt
+      th Sprache
+      th Endungen
+      th Dateien
+      th
+  tbody
+    - foreach (item; languages)
+      tr
+        td
+          input.form-check-input(type="checkbox", data-language="#{item.language.id}", checked="#{item.isEnabled}", aria-label="#{item.language.name} im Projekt verwenden")
+        td= item.language.name
+        td
+          - foreach (extension; item.language.extensions)
+            code .#{extension}
+            |  
+        td= item.files
+        td.text-end.text-nowrap
+          - if (item.language.isBuiltIn)
+            span.text-secondary mitgeliefert
+          - else
+            button.btn.btn-sm(type="button", hx-post="/ui/languages/edit", hx-target="#tool-content", name="id", value="#{item.language.id}") Bearbeiten
+            button.btn.btn-sm.btn-outline-danger(type="button", hx-post="/ui/languages/remove", hx-target="#tool-content", hx-confirm="Sprache #{item.language.name} löschen?", name="id", value="#{item.language.id}") Löschen
+    - foreach (id; missing)
+      tr
+        td
+          input.form-check-input(type="checkbox", data-language="#{id}", checked, aria-label="#{id} im Projekt verwenden")
+        td(colspan="4") #{id} (auf diesem Server nicht vorhanden)
+form.card(hx-post="/ui/languages/save", hx-target="#tool-message")
+  .card-header
+    h3.card-title= edited.id.length ? edited.name ~ " bearbeiten" : "Neue Sprache"
+  .card-body
+    input(type="hidden", name="isNew", value="#{edited.id.length ? \"false\" : \"true\"}")
+    .row.g-2
+      .col-6
+        label.form-label(for="language-id") Kennung
+        input#language-id.form-control(name="id", value="#{edited.id}", readonly="#{edited.id.length > 0}", required, pattern="[a-z][a-z0-9\\-]*", maxlength="32", placeholder="c")
+      .col-6
+        label.form-label(for="language-name") Name
+        input#language-name.form-control(name="name", value="#{edited.name}", required, maxlength="60", placeholder="C")
+      .col-6
+        label.form-label(for="language-extensions") Dateiendungen
+        - import std.array : join;
+        input#language-extensions.form-control(name="extensions", value="#{edited.extensions.join(\" \")}", required, placeholder="c h")
+      .col-6
+        label.form-label(for="language-mode") Hervorhebung
+        select#language-mode.form-select(name="editorMode")
+          - foreach (mode; editorModes)
+            option(value="#{mode}", selected="#{mode == edited.editorMode}")= mode.length ? mode : "keine"
+      .col-12
+        label.form-label(for="language-template") Vorlage für neue Dateien
+        textarea#language-template.form-control(name="fileTemplate", rows="3", placeholder="// {module}")= edited.fileTemplate
+  .card-footer
+    button.btn.btn-primary(type="submit") Speichern

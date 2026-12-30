@@ -1,0 +1,121 @@
+module uim.studio.presentation.rest.mapper;
+
+import std.algorithm : map;
+import std.array : array;
+import std.conv : to;
+import std.json;
+import std.string : chomp;
+import uim.studio.domain.entities.language;
+import uim.studio.domain.entities.report;
+import uim.studio.domain.enumerations.symbols;
+import uim.studio.domain.types.debugging;
+import uim.studio.domain.types.toolchain;
+
+/// Name of an enumeration value, without the underscore that avoids D keywords.
+private string nameOf(T)(T value) if (is(T == enum)) {
+    return value.to!string.chomp("_");
+}
+
+JSONValue toJson(const Language language) {
+    JSONValue result;
+    result["id"] = language.id;
+    result["name"] = language.name;
+    result["extensions"] = language.extensions.dup;
+    result["editorMode"] = language.editorMode;
+    result["fileTemplate"] = language.fileTemplate;
+    result["isBuiltIn"] = language.isBuiltIn;
+    return result;
+}
+
+JSONValue toJson(const CompilerStatus status) {
+    JSONValue result;
+    result["id"] = status.compiler.id;
+    result["name"] = status.compiler.name;
+    result["language"] = status.compiler.language;
+    result["isAvailable"] = status.isAvailable;
+    result["details"] = status.details;
+    return result;
+}
+
+private JSONValue toJson(const CommandResult command) {
+    JSONValue result;
+    result["exitCode"] = command.exitCode;
+    result["output"] = command.output;
+    result["isTimeout"] = command.isTimeout;
+    result["isTruncated"] = command.isTruncated;
+    return result;
+}
+
+private JSONValue toJson(const Location location) {
+    JSONValue result;
+    result["file"] = location.file;
+    result["line"] = location.line;
+    return result;
+}
+
+JSONValue toJson(const BuildResult build) {
+    JSONValue result;
+    result["action"] = build.action.nameOf;
+    result["build"] = toJson(build.build);
+    result["program"] = build.hasRun ? toJson(build.program) : JSONValue(null);
+    result["diagnostics"] = build.diagnostics.map!((item) {
+        auto json = toJson(item.location);
+        json["column"] = item.column;
+        json["severity"] = item.severity.nameOf;
+        json["message"] = item.message;
+        return json;
+    }).array;
+    return result;
+}
+
+JSONValue toJson(const DebugState state) {
+    JSONValue result;
+    result["session"] = state.session;
+    result["status"] = state.status.nameOf;
+    result["reason"] = state.reason;
+    result["output"] = state.output;
+    result["frames"] = state.frames.map!((item) {
+        auto json = toJson(item.location);
+        json["name"] = item.name;
+        return json;
+    }).array;
+    result["variables"] = state.variables.map!(item => JSONValue(["name": item.name, "value": item.value])).array;
+    return result;
+}
+
+JSONValue toJson(const Report report) {
+    JSONValue result;
+    result["modules"] = report.modules.map!((item) {
+        JSONValue json;
+        json["name"] = item.name;
+        json["file"] = item.file;
+        json["lines"] = item.lines;
+        json["imports"] = item.imports.dup;
+        json["externalImports"] = item.externalImports.dup;
+        json["importedBy"] = item.importedBy.dup;
+        return json;
+    }).array;
+    result["declarations"] = report.identifiers.map!((item) {
+        auto json = toJson(Location(item.file, item.line));
+        json["name"] = item.qualifiedName;
+        json["module"] = item.moduleName;
+        json["kind"] = item.kind.nameOf;
+        json["visibility"] = item.visibility.nameOf;
+        json["usage"] = item.usage.nameOf;
+        json["reason"] = item.reason;
+        json["signature"] = item.signature;
+        json["documentation"] = item.documentation.text;
+        json["references"] = item.references;
+        json["testReferences"] = item.testReferences;
+        json["isUncertain"] = item.isUncertain;
+        json["isLocal"] = item.isLocal;
+        json["locations"] = item.locations.map!(location => toJson(location)).array;
+        return json;
+    }).array;
+    result["problems"] = report.problems.map!((item) {
+        auto json = toJson(Location(item.file, item.line));
+        json["message"] = item.message;
+        return json;
+    }).array;
+    return result;
+}

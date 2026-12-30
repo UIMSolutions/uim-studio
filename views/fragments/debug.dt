@@ -1,0 +1,40 @@
+- import uim.studio.domain.types.debugging;
+- const isPaused = state.status == DebugStatus.paused;
+- const isFinished = state.status == DebugStatus.finished;
+#debug-state(data-status="#{isPaused ? \"paused\" : isFinished ? \"finished\" : \"running\"}")
+  .d-flex.align-items-center.gap-2.mb-2
+    h3.m-0 Debugger
+    span.badge(class="#{isPaused ? \"bg-yellow-lt\" : isFinished ? \"bg-secondary-lt\" : \"bg-green-lt\"}")= state.reason
+  - if (!isFinished)
+    form.btn-list.mb-3(hx-target="#build-result", hx-disabled-elt="#debug-state button")
+      input(type="hidden", name="session", value="#{state.session}")
+      - if (isPaused)
+        button.btn.btn-sm.btn-primary(type="button", hx-post="/ui/debug/continue") Weiter
+        button.btn.btn-sm(type="button", hx-post="/ui/debug/next") Nächste Zeile
+        button.btn.btn-sm(type="button", hx-post="/ui/debug/step") Hineinspringen
+        button.btn.btn-sm(type="button", hx-post="/ui/debug/finish") Funktion verlassen
+      - else
+        button.btn.btn-sm.btn-primary(type="button", hx-post="/ui/debug/pause") Anhalten
+        button.btn.btn-sm(type="button", hx-post="/ui/debug/continue") Aktualisieren
+      button.btn.btn-sm.btn-outline-danger(type="button", hx-post="/ui/debug/stop") Beenden
+  - if (state.variables.length)
+    h4 Variablen
+    table.table.table-sm
+      tbody
+        - foreach (variable; state.variables)
+          tr
+            td
+              code= variable.name
+            td.text-break
+              code= variable.value
+  - if (state.frames.length)
+    h4 Aufrufliste
+    ol.list-unstyled
+      - foreach (index, frame; state.frames)
+        li
+          - if (frame.location.file.length)
+            a(href="#", data-file="#{frame.location.file}", data-line="#{frame.location.line}", data-current="#{index == 0 ? \"true\" : \"false\"}") #{frame.name} · #{frame.location.file}:#{frame.location.line}
+          - else
+            span.text-secondary= frame.name
+  h4 Ausgabe
+  pre.tool-output= state.output.length ? state.output : "Keine Ausgabe"
