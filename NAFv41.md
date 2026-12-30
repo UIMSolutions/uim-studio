@@ -4,7 +4,7 @@ Architekturbeschreibung von UIM Studio 0.2.0 nach dem Raster des [NATO Architect
 
 NAF verlangt keine vollständige Abdeckung, sondern eine Auswahl passender Sichten. Dieses Dokument verwendet Namen und Zweck der Sichten aus NAF 4.1, aber eine vereinfachte Darstellung in Tabellen und Mermaid-Diagrammen. Es ist kein formales Modell in UAF oder ArchiMate und wurde nicht auf Konformität geprüft. UIM Studio hat keinen militärischen Bezug.
 
-Grundlage sind Quelltext, Konfiguration und [README](README.md). Vision und Fähigkeiten sind daraus abgeleitet und nicht gesondert beschlossen.
+Grundlage sind Quelltext, Konfiguration und [README](README.md). Vision und Fähigkeiten sind daraus abgeleitet und vom Projektverantwortlichen bestätigt.
 
 ## Übersicht
 
@@ -457,7 +457,7 @@ Eine Änderung an Diensten, Ports, Ablage oder Isolierung betrifft damit in der 
 | --- | --- |
 | [README.md](README.md) | Entwurf zu 0.2.0 |
 | [UML.md](UML.md) | Entwurf zu 0.2.0, aus dem Quelltext abgeleitet |
-| NAFv41.md | Entwurf zu 0.2.0, Vision und Fähigkeiten noch nicht bestätigt |
+| NAFv41.md | Entwurf zu 0.2.0, Vision und Fähigkeiten bestätigt |
 
 ### A6 Architecture Versions
 
