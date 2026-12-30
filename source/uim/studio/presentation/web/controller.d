@@ -50,6 +50,9 @@ final class WebController {
         router.post("/ui/templates/remove", guarded(&removeTemplate));
         router.post("/ui/build", guarded(&showBuild));
         router.post("/ui/build/:action", guarded(&build));
+        router.post("/ui/performance", guarded(&showPerformance));
+        router.post("/ui/performance/benchmark", guarded(&benchmark));
+        router.post("/ui/performance/profile/:kind", guarded(&profile));
         router.post("/ui/debug/start", guarded(&startDebugging));
         router.post("/ui/debug/:command", guarded(&controlDebugger));
         router.post("/ui/analysis", guarded(&analyze));
@@ -219,6 +222,45 @@ final class WebController {
         const result = container.builder.execute(projectOf(request), request.form.get("compiler", ""),
             parseAction(request.params["action"]), parseMode(request.form.get("mode", "")), inputOf(request));
         response.render!("fragments/result.dt", result);
+    }
+
+    private void showPerformance(HTTPServerRequest request, HTTPServerResponse response) {
+        auto compilers = container.builder.forProject(projectOf(request)).filter!(item => item.isAvailable).array;
+        const runs = container.measurer.defaultRuns;
+        const maxRuns = container.measurer.maxRuns;
+        response.render!("fragments/performance.dt", compilers, runs, maxRuns);
+    }
+
+    private void benchmark(HTTPServerRequest request, HTTPServerResponse response) {
+        import std.conv : ConvException, to;
+
+        uint runs;
+        try runs = request.form.get("runs", "").to!uint;
+        catch (ConvException) throw new ValidationException("Die Anzahl der Läufe ist ungültig.");
+        const results = container.measurer.benchmark(projectOf(request), request.form.getAll("compilers"),
+            parseMode(request.form.get("mode", "")), inputOf(request), runs);
+        double fastest = double.infinity;
+        foreach (ref item; results)
+            if (item.isSuccess && item.timing.median < fastest) fastest = item.timing.median;
+        const previous = mediansOf(request.form.get("previous", ""));
+        response.render!("fragments/benchmark.dt", results, fastest, previous);
+    }
+
+    /// Results of the last benchmark by compiler. The browser keeps them.
+    private static double[string] mediansOf(string text) {
+        import std.json : JSONException, parseJSON;
+
+        double[string] result;
+        if (!text.length) return result;
+        try foreach (compiler, median; parseJSON(text, 2).object) result[compiler] = median.get!double;
+        catch (JSONException) throw new ValidationException("Der Vergleichswert ist ungültig.");
+        return result;
+    }
+
+    private void profile(HTTPServerRequest request, HTTPServerResponse response) {
+        const profile = container.measurer.profile(projectOf(request), request.form.get("compiler", ""),
+            parseProfileKind(request.params["kind"]), inputOf(request), () @trusted { yield(); });
+        response.render!("fragments/profile.dt", profile);
     }
 
     private void startDebugging(HTTPServerRequest request, HTTPServerResponse response) {

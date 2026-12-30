@@ -208,6 +208,65 @@ def test_documentation():
     assert 'Kommentar einfügen' in page and 'das Quadrat' in page
 
 
+WORK = """module app;
+import std.stdio;
+int fib(int n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+struct Store
+{
+    int[] items;
+    void add(int item) { items ~= item; }
+}
+void main(string[] args)
+{
+    Store store;
+    foreach (i; 0 .. 5000) store.add(i);
+    writeln(fib(27), " ", store.items.length, readln());
+}
+"""
+
+
+def test_performance(compiler):
+    def measure(status, path, code=WORK, **changes):
+        return request(status, 'POST', '/api/v1/' + path, project(files={'source/app.d': code}, **changes))
+
+    [result] = measure(200, 'benchmarks', compilers=[compiler], runs=5, input='x')
+    assert len(result['samples']) == 5 and result['exitCode'] == 0 and not result['isTimeout'], result
+    assert 0 < result['fastest'] <= result['median'] < 5e6, result
+    # The measured time belongs to the program and not to the sandbox
+    [result] = measure(200, 'benchmarks', compilers=[compiler], runs=3, code="""import core.thread;
+void main() { Thread.sleep(100.msecs); }""")
+    assert 100_000 <= result['fastest'] < 150_000, result
+    [result] = measure(200, 'benchmarks', compilers=[compiler], code='int main() { return 3; }')
+    assert result['exitCode'] == 3 and result['samples'] == [], result
+    [result] = measure(200, 'benchmarks', compilers=[compiler], code='void main() { x; }')
+    assert result['build']['exitCode'] != 0, result
+    for runs in (2, 101, -1, 2 ** 40, 'x'):
+        measure(400, 'benchmarks', compilers=[compiler], runs=runs)
+    measure(400, 'benchmarks', compilers=[])
+
+    if compiler not in ('dmd', 'ldc2'):
+        for kind in ('time', 'memory'):
+            assert 'kein Profil' in measure(400, 'profiles', compiler=compiler, kind=kind)['error']
+        return
+    profile = measure(200, 'profiles', compiler=compiler, kind='time')
+    top = profile['entries'][0]
+    assert 'app.fib' in top['name'] and top['count'] in (635620, 635621) and .5 < top['share'] <= 1, top
+    assert (top['file'], top['line']) == ('source/app.d', 3), top
+    main = next(item for item in profile['entries'] if item['name'] == 'main')
+    assert main['file'] == 'source/app.d' and main['line'] == 9 and main['totalShare'] == 1 and main['count'] == 1, main
+    measure(400, 'profiles', compiler=compiler, kind='other')
+    if compiler == 'dmd':
+        profile = measure(200, 'profiles', compiler=compiler, kind='memory')
+        entry = next(item for item in profile['entries'] if item['name'] == 'app.Store.add')
+        assert (entry['file'], entry['line'], entry['type']) == ('source/app.d', 7, 'int[]'), entry
+    else:
+        assert 'DMD' in measure(400, 'profiles', compiler=compiler, kind='memory')['error']
+    # Links to files outside of the project are not followed
+    link = 'import std.file; void main() { symlink("/etc/passwd", "%s"); import core.stdc.stdlib; _Exit(0); }'
+    for kind, name in (('time', 'trace.log'), ('memory', 'profilegc.log')):
+        assert 'root' not in str(measure(400, 'profiles', compiler=compiler, kind=kind, code=link % name))
+
+
 def test_compiler(compiler):
     def build(action, **changes):
         return request(200, 'POST', '/api/v1/builds', project(compiler=compiler, action=action, **changes))
@@ -215,6 +274,8 @@ def test_compiler(compiler):
     result = build('run', arguments=['a b', '$(id)'], input='Welt\n')
     assert result['program']['exitCode'] == 0, result
     assert result['program']['output'] == 'Hallo Welt\n["a b", "$(id)"]\n9\n', result
+    test_performance(compiler)
+
     # Every template works, and so does a recipe in SDLang
     for template in ('console', 'layered'):
         created = request(200, 'POST', f'/api/v1/templates/{template}/projects', {'name': 'from-template'})
@@ -282,6 +343,7 @@ def test_configured_compiler():
     result = request(200, 'POST', '/api/v1/builds', body)
     assert result['program']['output'] == '2' and result['program']['exitCode'] == 2, result
     request(400, 'POST', '/api/v1/builds', {**body, 'action': 'test'})
+    request(400, 'POST', '/api/v1/profiles', {**body, 'kind': 'time'})
     state = request(201, 'POST', '/api/v1/debug', {**body, 'breakpoints': ['main.c:5']})
     assert state['frames'][0]['line'] == 5 and {'name': 'n', 'value': '2'} in state['variables'], state
     request(200, 'POST', f'/api/v1/debug/{state["session"]}/stop')

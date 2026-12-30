@@ -48,6 +48,10 @@ Snippet[] builtInSnippets() pure {
         Snippet("d-try", "Ausnahme behandeln", "d", "try",
             "try\n{\n    ${0}\n}\ncatch (${1:Exception} error)\n{\n    ${2:throw error;}\n}", true),
         Snippet("d-unittest", "Testblock", "d", "ut", "unittest\n{\n    assert(${1:true});\n}\n", true),
+        Snippet("d-benchmark", "Funktionen vergleichen", "d", "bench",
+            "import std.datetime.stopwatch : benchmark;\nimport std.stdio : writefln;\n\n"
+            ~ "auto times = benchmark!(${1:first}, ${2:second})(${3:10_000});\n"
+            ~ "foreach (index, time; times)\n    writefln(\"%s: %s\", index, time / ${3});\n", true),
         Snippet("d-doc", "Ddoc-Kommentar", "d", "doc",
             "/// ${1:Beschreibung}\n/// Params:\n///   ${2:name} = ${3:Bedeutung}\n/// Returns: ${4:Ergebnis}\n", true)
     ];

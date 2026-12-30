@@ -1,0 +1,47 @@
+- import std.format : format;
+- import std.math : abs;
+- string milliseconds(double value) { return format!"%.2f"(value / 1000); }
+#benchmark-result
+  h3 Ergebnis in Millisekunden
+  table.table.table-sm
+    thead
+      tr
+        th Compiler
+        th.number Median
+        th.number Schnellster
+        th.number Streuung
+        th.number Faktor
+        th.number Zum letzten Mal
+    tbody
+      - foreach (item; results)
+        - if (item.isSuccess)
+          tr(data-compiler="#{item.compiler.id}", data-median="#{item.timing.median}")
+            td= item.compiler.name
+            td.number
+              b= milliseconds(item.timing.median)
+            td.number= milliseconds(item.timing.fastest)
+            td.number ± #{milliseconds(item.timing.deviation)}
+            td.number= fastest > 0 ? format!"%.2f×"(item.timing.median / fastest) : "–"
+            td.number
+              - const before = previous.get(item.compiler.id, 0);
+              - const change = item.timing.median - before;
+              - if (before <= 0)
+                span.text-secondary –
+              - else if (abs(change) <= item.timing.deviation)
+                span.text-secondary(title="Der Unterschied ist kleiner als die Streuung") #{format!"%+.1f %%"(100 * change / before)}
+              - else
+                span.badge(class="#{change < 0 ? \"bg-green-lt\" : \"bg-red-lt\"}")= format!"%+.1f %%"(100 * change / before)
+        - else
+          tr
+            td= item.compiler.name
+            td(colspan="5")
+              - if (!item.build.isSuccess)
+                span.badge.bg-red-lt Build fehlgeschlagen
+              - else if (item.measurement.isTimeout)
+                span.badge.bg-red-lt Zeit überschritten
+              - else
+                span.badge.bg-red-lt Exit-Code #{item.measurement.exitCode}
+  - foreach (item; results)
+    - if (!item.build.isSuccess)
+      h4 Build mit #{item.compiler.name}
+      pre.tool-output= item.build.output

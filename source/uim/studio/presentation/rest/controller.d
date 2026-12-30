@@ -52,6 +52,8 @@ final class RestController {
         router.post(prefix ~ "/recipes", guarded(&convertRecipe));
         router.get(prefix ~ "/compilers", guarded(&listCompilers));
         router.post(prefix ~ "/builds", guarded(&build));
+        router.post(prefix ~ "/benchmarks", guarded(&benchmark));
+        router.post(prefix ~ "/profiles", guarded(&profile));
         router.post(prefix ~ "/debug", guarded(&startDebugging));
         router.post(prefix ~ "/debug/:session/:command", guarded(&controlDebugger));
         router.post(prefix ~ "/analysis", guarded(&analyze));
@@ -244,6 +246,23 @@ final class RestController {
         send(response, toJson(container.builder.execute(projectOf(json), text(json, "compiler"),
             parseAction(text(json, "action")), parseMode(text(json, "mode")),
             ProgramInput(texts(json, "arguments"), text(json, "input")))));
+    }
+
+    private void benchmark(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        const wanted = "runs" in json ? json["runs"].get!long : container.measurer.defaultRuns;
+        // Numbers that do not fit are as invalid as too small ones
+        const runs = wanted < 0 || wanted > uint.max ? 0 : cast(uint) wanted;
+        send(response, JSONValue(container.measurer.benchmark(projectOf(json), texts(json, "compilers"),
+            ("mode" in json) ? parseMode(text(json, "mode")) : BuildMode.release,
+            ProgramInput(texts(json, "arguments"), text(json, "input")), runs).map!(item => toJson(item)).array));
+    }
+
+    private void profile(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        send(response, toJson(container.measurer.profile(projectOf(json), text(json, "compiler"),
+            parseProfileKind(text(json, "kind")), ProgramInput(texts(json, "arguments"), text(json, "input")),
+            { yieldSafely(); })));
     }
 
     private void startDebugging(HTTPServerRequest request, HTTPServerResponse response) {

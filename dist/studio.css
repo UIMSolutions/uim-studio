@@ -88,3 +88,5 @@ nav button{min-height:0}
 .CodeMirror-linenumber{padding-right:9px}
 #body .form-select{margin-bottom:12px}
 #fold{margin-left:auto}
+#tool .share{width:90px;height:8px}
+#tool .number{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}

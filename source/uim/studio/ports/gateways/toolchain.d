@@ -1,5 +1,6 @@
 module uim.studio.ports.gateways.toolchain;
 
+import uim.studio.domain.entities.performance : Measurement;
 import uim.studio.domain.types.debugging;
 import uim.studio.domain.types.recipe : RecipeFormat;
 import uim.studio.domain.types.toolchain;
@@ -20,6 +21,11 @@ interface Toolchain {
     CommandResult test(BuildJob job);
     /// Start the program that `build` has created.
     CommandResult run(BuildJob job, ProgramInput input);
+    /// Start the program that `build` has created several times and measure how long it takes.
+    /// Stops at the first run that fails.
+    Measurement measure(BuildJob job, ProgramInput input, uint runs);
+    /// What the last run wrote because of the build mode `profile` or `profileMemory`, or null.
+    string readProfile(BuildJob job);
     /// Translate a recipe into the other format. Comments and formatting get lost.
     /// Throws: ValidationException if the recipe has errors
     string convertRecipe(string content, RecipeFormat target);

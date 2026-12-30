@@ -5,6 +5,7 @@ import std.array : array;
 import std.exception : enforce;
 import uim.studio.application.dtos.project;
 import uim.studio.application.usecases.managelanguages;
+import uim.studio.domain.entities.performance : Measurement;
 import uim.studio.domain.exceptions.errors;
 import uim.studio.domain.services.diagnostics;
 import uim.studio.domain.types.debugging;
@@ -46,9 +47,8 @@ final class BuildProject {
 
     BuildResult execute(Project project, string compiler, BuildAction action, BuildMode mode, ProgramInput input) {
         auto job = prepare(project, compiler, mode, input);
-        enforce!UnavailableException(!debugger.isActive, "Bitte zuerst den Debugger beenden.");
-        lock();
-        scope(exit) isBusy = false;
+        lockForBuild();
+        scope(exit) unlock();
 
         BuildResult result;
         result.action = action;
@@ -80,7 +80,7 @@ final class BuildProject {
                 "Ein Haltepunkt gehört zu keiner Projektdatei.");
         enforce!UnavailableException(!debugger.isActive, "Es läuft bereits eine Debug-Sitzung.");
         lock();
-        scope(exit) isBusy = false;
+        scope(exit) unlock();
         build.build = toolchain.build(job);
         build.diagnostics = parseDiagnostics(build.build.output);
         return build.build.isSuccess ? debugger.start(job, input, breakpoints) : DebugState.init;
@@ -88,7 +88,7 @@ final class BuildProject {
 
     DebugState control(string session, DebugCommand command) {
         lock();
-        scope(exit) isBusy = false;
+        scope(exit) unlock();
         return debugger.execute(session, command);
     }
 
@@ -97,7 +97,7 @@ final class BuildProject {
         const file = recipeFile(project.files);
         enforce!ConflictException(file != target.fileName, "Das Projekt verwendet bereits " ~ file ~ ".");
         lock();
-        scope(exit) isBusy = false;
+        scope(exit) unlock();
         return toolchain.convertRecipe(project.files[file], target);
     }
 
@@ -105,12 +105,19 @@ final class BuildProject {
     void close() { debugger.close(); }
 
     /// Commands share directories and the debugger, so there is only one at a time.
+    package void lockForBuild() {
+        enforce!UnavailableException(!debugger.isActive, "Bitte zuerst den Debugger beenden.");
+        lock();
+    }
+
+    package void unlock() { isBusy = false; }
+
     private void lock() {
         enforce!UnavailableException(!isBusy, "Ein anderer Vorgang läuft noch.");
         isBusy = true;
     }
 
-    private BuildJob prepare(Project project, string id, BuildMode mode, ProgramInput input) {
+    package BuildJob prepare(Project project, string id, BuildMode mode, ProgramInput input) {
         enforce!ValidationException(input.standardInput.length <= 65_536, "Die Eingabe ist größer als 64 KiB.");
         enforce!ValidationException(input.arguments.length <= 64, "Höchstens 64 Argumente sind möglich.");
         foreach (argument; input.arguments) {
@@ -130,7 +137,7 @@ final class BuildProject {
     }
 }
 
-version (unittest) private final class FakeTools : Toolchain, Debugger {
+version (unittest) package final class FakeTools : Toolchain, Debugger {
     int exitCode;
     bool active;
     string[] calls;
@@ -144,6 +151,12 @@ version (unittest) private final class FakeTools : Toolchain, Debugger {
     }
     CommandResult test(BuildJob job) { calls ~= "test"; return CommandResult(0); }
     CommandResult run(BuildJob job, ProgramInput input) { calls ~= "run"; return CommandResult(3); }
+    Measurement measure(BuildJob job, ProgramInput, uint runs) {
+        calls ~= "measure " ~ job.mode.label;
+        return Measurement(new long[runs]);
+    }
+    string profile;
+    string readProfile(BuildJob job) { return profile; }
     string convertRecipe(string content, RecipeFormat target) { return target.fileName ~ content; }
     bool isAvailable() { return true; }
     DebugState start(BuildJob, ProgramInput, Breakpoint[]) { active = true; return DebugState("s"); }

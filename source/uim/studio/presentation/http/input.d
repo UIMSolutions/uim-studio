@@ -4,6 +4,7 @@ import std.algorithm : canFind;
 import std.array : split;
 import std.conv : to;
 import std.string : indexOf, strip;
+import uim.studio.domain.entities.performance : ProfileKind;
 import uim.studio.domain.exceptions.errors;
 import uim.studio.domain.types.debugging;
 import uim.studio.domain.types.recipe : RecipeFormat;
@@ -24,6 +25,14 @@ RecipeFormat parseRecipeFormat(string text) {
         case "json": return RecipeFormat.json;
         case "sdl": return RecipeFormat.sdl;
         default: throw new ValidationException("Unbekanntes Format.");
+    }
+}
+
+ProfileKind parseProfileKind(string text) {
+    switch (text) {
+        case "time": return ProfileKind.time;
+        case "memory": return ProfileKind.memory;
+        default: throw new ValidationException("Unbekannte Art von Profil.");
     }
 }
 

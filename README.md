@@ -12,6 +12,12 @@ Oben über den Projektnamen ein D-Projekt anlegen. Im Explorer neue Dateien mit 
 
 Prüfen kontrolliert das JSON, zwei Manifestfelder und per Textmuster den Einstiegspunkt der Vorlage. Kommentare können das Ergebnis verfälschen. Nach dem Export das Projekt in einer eigenen D-Umgebung mit dub test und dub run prüfen.
 
+### Benchmarks und Profiling
+
+Ein Benchmark baut das Projekt und misst 3 bis 100 Läufe des ganzen Programms, wahlweise mit mehreren Compilern. Ein zusätzlicher erster Lauf zählt nicht mit. Gemessen wird innerhalb der Sandbox, der Start eines Prozesses ist enthalten. Die Spalte „Zum letzten Mal“ vergleicht mit der vorigen Messung bei gleichem Build-Typ und gleichen Eingaben, bis die Seite neu geladen wird. Alle Läufe eines Compilers müssen zusammen innerhalb von build.buildTimeout enden. Für einzelne Funktionen gibt es das Snippet bench.
+
+Das Laufzeitprofil zeigt je Funktion den Anteil der eigenen Zeit und die Zahl der Aufrufe, mit DMD und LDC. Das Speicherprofil zeigt, wo der Garbage Collector Speicher vergibt, nur mit DMD. Profile entstehen erst am Programmende und innerhalb von build.runTimeout. Die Messung bremst das Programm, daher sind nur die Anteile aussagekräftig.
+
 Code lässt sich neben den Zeilennummern einklappen. F9 klappt den Block am Cursor ein oder aus, Umschalt+F9 klappt alles ein und Strg+F9 alles aus.
 
 ## Ausblick
@@ -54,6 +60,7 @@ Der Server speichert je Sicherung ein JSON-Objekt unter data/snapshots außerhal
 Die Werkzeuge erscheinen links in der Leiste, sobald die Seite vom lokalen Server kommt. Im statischen Betrieb fehlen sie.
 
 - **Kompilieren, Starten und Debuggen** (F5): Compiler und Build-Typ wählen, Argumente und Standardeingabe angeben. Haltepunkte per Klick neben die Zeilennummer setzen.
+- **Benchmarks und Profiling**: siehe unten.
 - **Analyse**: Module, Importe und Verwendungen aller Deklarationen. Umschalt+F12 zeigt die Verwendungen des Namens am Cursor. Namen werden ohne Typinferenz aufgelöst, mehrdeutige Treffer sind markiert.
 - **Dokumentation**: aus Ddoc-Kommentaren erzeugtes Markdown, als docs/API.md im Projekt speichern oder herunterladen.
 - **Code-Snippets** (Strg+Leertaste): eigene Snippets anlegen, auch aus der Auswahl im Editor. Im Editor das Kürzel tippen und Tab drücken. Tab springt zur nächsten Stelle, Esc beendet.
@@ -121,6 +128,8 @@ Platzhalter sind {executable}, {mode}, {output} und {sources}. Ein optionaler Be
 | POST /api/v1/recipes | Umgewandelte Paketbeschreibung, 409 bei gleichem Format |
 | GET /api/v1/compilers | Compiler mit Verfügbarkeit und Version |
 | POST /api/v1/builds | Ergebnis von Build und Programm mit Diagnosen |
+| POST /api/v1/benchmarks | Messwerte in Mikrosekunden je Compiler |
+| POST /api/v1/profiles | Teuerste Funktionen, 400 wenn der Compiler kein Profil liefert |
 | POST /api/v1/debug | 201 Sitzung gestartet, 422 Build fehlgeschlagen |
 | POST /api/v1/debug/{session}/{command} | Neuer Zustand der Sitzung |
 | POST /api/v1/analysis | Module, Deklarationen und Probleme |
@@ -132,15 +141,18 @@ Eine Sicherung ist ein Objekt aus relativen Pfaden und Textinhalten. Maximal 256
 
 Eine Sprache hat die Felder id, name, extensions, editorMode und fileTemplate. Ein Snippet hat id, name, language, prefix und text, ohne language gilt es für alle Sprachen. Eine Vorlage hat id, name, description und files.
 
-Builds, Debugger, Analyse, Dokumentation und recipes erwarten das Projekt mit name und files. Für files gelten dieselben Regeln wie für Sicherungen. Weitere Felder:
+Builds, Benchmarks, Profile, Debugger, Analyse, Dokumentation und recipes erwarten das Projekt mit name und files. Für files gelten dieselben Regeln wie für Sicherungen. Weitere Felder:
 
 | Feld | Aufruf | Bedeutung |
 | --- | --- | --- |
-| compiler | builds, debug | Kennung aus /api/v1/compilers |
+| compiler | builds, profiles, debug | Kennung aus /api/v1/compilers |
 | action | builds | compile, run oder test |
-| mode | builds | debug oder release |
-| arguments | builds, debug | Liste von Programmargumenten |
-| input | builds, debug | Standardeingabe, höchstens 64 KiB |
+| compilers | benchmarks | Liste von Kennungen |
+| runs | benchmarks | 3 bis 100 Läufe, ohne Angabe 10 |
+| kind | profiles | time oder memory |
+| mode | builds, benchmarks | debug oder release |
+| arguments | builds, benchmarks, profiles, debug | Liste von Programmargumenten |
+| input | builds, benchmarks, profiles, debug | Standardeingabe, höchstens 64 KiB |
 | format | recipes | Zielformat json oder sdl |
 | breakpoints | debug | Liste wie source/app.d:12 |
 

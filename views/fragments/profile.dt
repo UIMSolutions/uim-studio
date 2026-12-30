@@ -1,0 +1,39 @@
+- import std.format : format;
+- import uim.studio.domain.entities.performance : ProfileKind;
+- const isTime = profile.kind == ProfileKind.time;
+- if (!profile.build.isSuccess)
+  h3 Build fehlgeschlagen
+  pre.tool-output= profile.build.output
+- else if (profile.program.isTimeout || profile.program.isTruncated)
+  .alert.alert-warning Das Programm wurde abgebrochen, weil es zu lange lief oder zu viel ausgab. Ein Profil entsteht erst am Programmende.
+- else
+  h3= isTime ? "Laufzeit" : "Speicher"
+  - if (profile.program.exitCode)
+    .alert.alert-warning Das Programm endete mit Exit-Code #{profile.program.exitCode}.
+  - if (!profile.entries.length)
+    p= isTime ? "Keine Aufrufe gemessen." : "Der Garbage Collector hat keinen Speicher vergeben."
+  - else
+    - if (!isTime)
+      p.text-secondary Insgesamt #{profile.total} Byte
+    table.table.table-sm
+      thead
+        tr
+          th(colspan="2")= isTime ? "Eigene Zeit" : "Anteil"
+          th.number= isTime ? "Mit Aufrufen" : "Byte"
+          th.number= isTime ? "Aufrufe" : "Anzahl"
+          th= isTime ? "Funktion" : "Stelle"
+      tbody
+        - foreach (item; profile.entries)
+          tr
+            td
+              progress.progress.share(value="#{item.share}", max="1", aria-label="Anteil")
+            td.number= format!"%.1f %%"(100 * item.share)
+            td.number= isTime ? format!"%.1f %%"(100 * item.totalShare) : format!"%d"(item.amount)
+            td.number= item.count
+            td.text-break
+              - if (item.location.file.length)
+                a(href="#", data-file="#{item.location.file}", data-line="#{item.location.line}")= item.name
+              - else
+                span.text-secondary= item.name
+              - if (item.type.length)
+                .text-secondary= item.type

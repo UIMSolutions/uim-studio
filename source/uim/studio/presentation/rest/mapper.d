@@ -6,6 +6,7 @@ import std.conv : to;
 import std.json;
 import std.string : chomp;
 import uim.studio.domain.entities.language;
+import uim.studio.domain.entities.performance;
 import uim.studio.domain.entities.report;
 import uim.studio.domain.entities.snippet;
 import uim.studio.domain.entities.template_;
@@ -92,6 +93,39 @@ JSONValue toJson(const BuildResult build) {
         json["column"] = item.column;
         json["severity"] = item.severity.nameOf;
         json["message"] = item.message;
+        return json;
+    }).array;
+    return result;
+}
+
+JSONValue toJson(const Benchmark benchmark) {
+    JSONValue result;
+    result["compiler"] = benchmark.compiler.id;
+    result["build"] = toJson(benchmark.build);
+    result["exitCode"] = benchmark.measurement.exitCode;
+    result["isTimeout"] = benchmark.measurement.isTimeout;
+    result["samples"] = benchmark.measurement.samples.dup;
+    result["fastest"] = benchmark.timing.fastest;
+    result["median"] = benchmark.timing.median;
+    result["mean"] = benchmark.timing.mean;
+    result["deviation"] = benchmark.timing.deviation;
+    return result;
+}
+
+JSONValue toJson(const Profile profile) {
+    JSONValue result;
+    result["kind"] = profile.kind.nameOf;
+    result["build"] = toJson(profile.build);
+    result["program"] = profile.hasRun ? toJson(profile.program) : JSONValue(null);
+    result["total"] = profile.total;
+    result["entries"] = profile.entries.map!((item) {
+        auto json = toJson(item.location);
+        json["name"] = item.name;
+        json["count"] = item.count;
+        json["amount"] = item.amount;
+        json["share"] = item.share;
+        if (profile.kind == ProfileKind.time) json["totalShare"] = item.totalShare;
+        else json["type"] = item.type;
         return json;
     }).array;
     return result;

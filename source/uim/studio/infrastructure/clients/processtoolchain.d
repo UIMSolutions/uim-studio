@@ -5,10 +5,12 @@ import std.array : array, split;
 import std.file;
 import std.path : buildPath, dirName;
 import std.string : lineSplitter, strip;
+import uim.studio.domain.entities.performance : Measurement;
 import uim.studio.domain.exceptions.errors;
 import uim.studio.domain.types.recipe;
 import uim.studio.domain.types.toolchain;
 import uim.studio.infrastructure.clients.sandbox;
+import uim.studio.infrastructure.clients.text;
 import uim.studio.infrastructure.configuration.settings;
 import uim.studio.ports.gateways.toolchain;
 
@@ -16,6 +18,20 @@ import uim.studio.ports.gateways.toolchain;
 final class ProcessToolchain : Toolchain {
     /// Names with a dot at the start cannot collide with project files.
     enum outputName = ".studio-program";
+    private enum maxProfile = 32 * 1024 * 1024;
+    /// Runs inside of the sandbox, so its start is not part of the result.
+    /// Prints the microseconds and the exit code of every run.
+    private enum measureScript = `runs=$1; shift
+input=$(mktemp) && cat > "$input" || exit 125
+for ((i = 0; i < runs; i++)); do
+    start=${EPOCHREALTIME//[!0-9]/}
+    "$@" < "$input" > /dev/null 2>&1
+    code=$?
+    end=${EPOCHREALTIME//[!0-9]/}
+    echo "$((end - start)) $code"
+    ((code == 0)) || break
+done
+rm -f "$input"`;
     private Sandbox sandbox;
     private string root;
     private uint buildTimeout;
@@ -66,6 +82,33 @@ final class ProcessToolchain : Toolchain {
     CommandResult run(BuildJob job, ProgramInput input) {
         auto directory = directoryOf(job.project);
         return sandbox.run(directory, programOf(job) ~ input.arguments, input.standardInput, runTimeout);
+    }
+
+    Measurement measure(BuildJob job, ProgramInput input, uint runs) {
+        import std.conv : to;
+
+        // Unlike the end of the shell, this also ends the program if there is no sandbox
+        const limit = ["timeout", "--signal=KILL", buildTimeout.to!string];
+        const result = sandbox.run(directoryOf(job.project), limit ~ ["bash", "-c", measureScript, "measure", runs.to!string]
+            ~ programOf(job) ~ input.arguments, input.standardInput, buildTimeout + 5);
+        Measurement measurement;
+        foreach (line; result.output.lineSplitter) {
+            const parts = line.split(' ');
+            if (parts.length != 2) continue;
+            measurement.exitCode = parts[1].to!int;
+            if (measurement.exitCode == 0) measurement.samples ~= parts[0].to!long;
+        }
+        measurement.isTimeout = !result.isSuccess;
+        return measurement;
+    }
+
+    string readProfile(BuildJob job) {
+        const path = buildPath(directoryOf(job.project).source,
+            job.mode == BuildMode.profileMemory ? "profilegc.log" : "trace.log");
+        // The program could have created a link to a file outside of its directory
+        if (!exists(path) || isSymlink(path) || !isFile(path)) return null;
+        if (getSize(path) > maxProfile) throw new ValidationException("Das Profil ist größer als 32 MiB.");
+        return toText(cast(const(ubyte)[]) read(path));
     }
 
     string convertRecipe(string content, RecipeFormat target) {

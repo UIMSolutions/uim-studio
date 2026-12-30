@@ -1,0 +1,42 @@
+h2.tool-title Benchmarks und Profiling
+- if (!compilers.length)
+  .alert.alert-warning Für die Sprachen dieses Projekts ist kein Compiler verfügbar.
+- else
+  form#performance-form(hx-target="#performance-result", hx-disabled-elt="#performance-form button", hx-indicator="#performance-progress")
+    .row.g-2
+      .col-6
+        label.form-label(for="performance-arguments") Argumente, eines pro Zeile
+        textarea#performance-arguments.form-control(name="arguments", rows="2")
+      .col-6
+        label.form-label(for="performance-input") Standardeingabe
+        textarea#performance-input.form-control(name="input", rows="2")
+    h3.mt-3 Benchmark
+    p.text-secondary Misst die Laufzeit des ganzen Programms. Die Ausgabe wird verworfen.
+    .row.g-2.align-items-end
+      .col-5
+        .form-label Compiler
+        - foreach (item; compilers)
+          label.form-check
+            input.form-check-input(type="checkbox", name="compilers", value="#{item.compiler.id}", checked)
+            span.form-check-label= item.compiler.name
+      .col-4
+        label.form-label(for="performance-mode") Build-Typ
+        select#performance-mode.form-select(name="mode")
+          option(value="release") Release
+          option(value="debug") Debug
+      .col-3
+        label.form-label(for="performance-runs") Läufe
+        input#performance-runs.form-control(type="number", name="runs", value="#{runs}", min="3", max="#{maxRuns}")
+    .btn-list.my-3
+      button.btn.btn-primary(type="button", hx-post="/ui/performance/benchmark") Messen
+    h3 Profiling
+    p.text-secondary Zeigt die teuersten Funktionen. Das Messen selbst bremst das Programm, deshalb zählen die Anteile und nicht die Dauer.
+    label.form-label(for="performance-compiler") Compiler
+    select#performance-compiler.form-select(name="compiler")
+      - foreach (item; compilers)
+        option(value="#{item.compiler.id}")= item.compiler.name
+    .btn-list.my-3
+      button.btn(type="button", hx-post="/ui/performance/profile/time") Laufzeit
+      button.btn(type="button", hx-post="/ui/performance/profile/memory", title="Speicher, den der Garbage Collector verwaltet. Nur mit DMD.") Speicher
+      span#performance-progress.htmx-indicator.text-secondary(role="status") Läuft …
+  #performance-result(aria-live="polite")

@@ -7,6 +7,7 @@ import uim.studio.application.usecases.managelanguages;
 import uim.studio.application.usecases.managesnapshots;
 import uim.studio.application.usecases.managesnippets;
 import uim.studio.application.usecases.managetemplates;
+import uim.studio.application.usecases.measureproject;
 import uim.studio.infrastructure.clients.dparsesourceparser;
 import uim.studio.infrastructure.clients.gdbdebugger;
 import uim.studio.infrastructure.clients.processtoolchain;
@@ -27,6 +28,7 @@ final class Container {
     ManageTemplates templates;
     BuildProject builder;
     AnalyzeProject analyzer;
+    MeasureProject measurer;
 
     this(Settings settings) {
         this.settings = settings;
@@ -45,5 +47,6 @@ final class Container {
             settings.buildTimeout, settings.runTimeout);
         builder = new BuildProject(settings.compilers, toolchain, new GdbDebugger(sandbox, toolchain), languages);
         analyzer = new AnalyzeProject(new DparseSourceParser);
+        measurer = new MeasureProject(builder, toolchain, analyzer);
     }
 }

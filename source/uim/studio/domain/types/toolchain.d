@@ -62,10 +62,16 @@ string[] expandCommand(const string[] command, string executable, string mode, s
 
 enum BuildAction { compile, run, test }
 
-enum BuildMode { debug_, release }
+/// The last two make programs write a profile. Only dub knows them.
+enum BuildMode { debug_, release, profile, profileMemory }
 
 string label(BuildMode mode) pure nothrow @nogc {
-    return mode == BuildMode.release ? "release" : "debug";
+    final switch (mode) {
+        case BuildMode.debug_: return "debug";
+        case BuildMode.release: return "release";
+        case BuildMode.profile: return "profile";
+        case BuildMode.profileMemory: return "profile-gc";
+    }
 }
 
 /// What the program gets when it is started.

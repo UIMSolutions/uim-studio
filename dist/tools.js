@@ -177,6 +177,10 @@ if ('server' in document.documentElement.dataset) {
     marked = {doc: cm.getDoc(), line: cm.addLineClass(line, 'background', 'debug-line')};
   }
 
+  // Results of the last benchmark for each task, by compiler
+  const medians = new Map();
+  let task = '';
+
   // Requests
   document.body.addEventListener('htmx:configRequest', event => {
     const {path, headers, parameters} = event.detail;
@@ -186,6 +190,11 @@ if ('server' in document.documentElement.dataset) {
     parameters.project = db.name;
     parameters.files = JSON.stringify(p.files);
     if (path === '/ui/build') parameters.compiler = readSettings().compiler ?? '';
+    if (path === '/ui/performance/benchmark') {
+      // Only results of the same task can be compared
+      task = JSON.stringify([db.name, parameters.mode, parameters.arguments, parameters.input]);
+      parameters.previous = JSON.stringify(medians.get(task) ?? {});
+    }
     if (path === '/ui/debug/start') parameters.breakpoints = breakpoints();
   });
   document.body.addEventListener('htmx:beforeSwap', event => {
@@ -203,8 +212,15 @@ if ('server' in document.documentElement.dataset) {
   document.body.addEventListener('htmx:sendError', () => {
     message.innerHTML = '<div class="alert alert-danger" role="alert">Lokaler Server nicht erreichbar.</div>';
   });
-  document.body.addEventListener('htmx:afterSwap', () => {
+  document.body.addEventListener('htmx:afterSwap', event => {
+    if (event.detail.target.id === 'performance-result') event.detail.target.scrollIntoView({block: 'start'});
     if (message.firstChild) message.scrollIntoView({block: 'nearest'});
+    const benchmark = id('benchmark-result');
+    if (benchmark && !benchmark.dataset.known) {
+      benchmark.dataset.known = 'true';
+      const values = [...benchmark.querySelectorAll('[data-median]')].map(e => [e.dataset.compiler, Number(e.dataset.median)]);
+      medians.set(task, {...medians.get(task), ...Object.fromEntries(values)});
+    }
     const state = id('debug-state');
     session = state && state.dataset.status !== 'finished' ? state.querySelector('[name=session]').value : '';
     mark(state?.querySelector('[data-current=true]'));
