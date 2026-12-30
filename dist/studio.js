@@ -55,7 +55,8 @@ let writable=true;
 try{const data=localStorage.getItem(key); if(data) db=JSON.parse(data)}
 catch{writable=false}
 let p=db.projects[db.name], folded=new Set(), errors=[], docs=new Map(),mode='output';
-const cm=CodeMirror(id('editor'),{theme:'studio',lineNumbers:true,gutters:['breakpoints','CodeMirror-linenumbers'],indentUnit:4,tabSize:4,autoCloseBrackets:true,matchBrackets:true,styleActiveLine:true,extraKeys:{Tab:c=>c.somethingSelected()?c.indentSelection('add'):c.replaceSelection('    '),'Ctrl-S':save,'Cmd-S':save}});
+const cm=CodeMirror(id('editor'),{theme:'studio',lineNumbers:true,foldGutter:true,foldOptions:{widget:'…'},gutters:['breakpoints','CodeMirror-linenumbers','CodeMirror-foldgutter'],indentUnit:4,tabSize:4,autoCloseBrackets:true,matchBrackets:true,styleActiveLine:true,extraKeys:{Tab:c=>c.somethingSelected()?c.indentSelection('add'):c.replaceSelection('    '),F9:'toggleFold','Shift-F9':'foldAll','Ctrl-F9':'unfoldAll','Cmd-F9':'unfoldAll','Ctrl-S':save,'Cmd-S':save}});
+for(const [name,command] of [['fold','foldAll'],['unfold','unfoldAll']])id(name).onclick=()=>{cm.execCommand(command);cm.focus()};
 function save(){
   try{
     if(!writable)throw Error();
@@ -126,13 +127,19 @@ function outline(){
   });
   lucide.createIcons();
 }
+/// Path of the package description. Like dub, this prefers JSON.
+function recipe(){return 'dub.json' in p.files?'dub.json':'dub.sdl'}
 function validate(){
   errors=[];
+  const file=recipe();
   try{
-    const manifest=JSON.parse(p.files['dub.json']);
-    if(typeof manifest?.name!=='string'||!manifest.name.trim())errors.push('dub.json braucht einen Projektnamen.');
-    if(manifest?.targetType!=='executable')errors.push('Diese Vorlage erwartet targetType „executable“.');
-  }catch{errors.push('dub.json enthält ungültiges JSON.')}
+    // The syntax of SDLang is checked by dub
+    const sdl=key=>p.files[file].match(RegExp('^\\s*'+key+'\\s+["`]([^"`]*)["`]','m'))?.[1];
+    const manifest=file==='dub.sdl'?{name:sdl('name'),targetType:sdl('targetType')}:JSON.parse(p.files[file]);
+    if(typeof manifest?.name!=='string'||!manifest.name.trim())errors.push(file+' braucht einen Projektnamen.');
+    if(manifest?.targetType!=='executable')errors.push(file+': Das Studio erwartet targetType „executable“.');
+  }catch{errors.push(file+' enthält ungültiges JSON.')}
+  if('dub.json' in p.files&&'dub.sdl' in p.files)errors.push('dub.json und dub.sdl sind vorhanden. DUB verwendet dub.json.');
   if(!/\b(?:void|int)\s+main\s*\(/.test(p.files['source/app.d']))errors.push('Kein main-Einstieg in source/app.d erkannt.');
   log();
 }
@@ -140,8 +147,8 @@ function log(){
   id('issues').textContent='Probleme ('+errors.length+')';
   for(const k of ['output','issues'])id(k).classList.toggle('on',mode===k);
   const el=id('log');el.replaceChildren();
-  if(mode==='output')el.textContent='› Projektprüfung · '+db.name+'\n  dub.json (JSON, name, targetType) · source/app.d (main)\n';
-  if(errors.length)for(const e of errors)button(el,icon('alert-circle')+e,()=>openFile(e.startsWith('dub')?'dub.json':'source/app.d'));
+  if(mode==='output')el.textContent='› Projektprüfung · '+db.name+'\n  '+recipe()+' (name, targetType) · source/app.d (main)\n';
+  if(errors.length)for(const e of errors)button(el,icon('alert-circle')+e,()=>openFile(e.startsWith('dub')?recipe():'source/app.d'));
   else{const span=document.createElement('span');span.className='good';span.textContent='✓ Keine Auffälligkeiten · lokale Prüfung ohne Compiler';el.append(span)}
   lucide.createIcons();
 }
@@ -162,6 +169,16 @@ function setFile(path,text){
   if(docs.has(path))docs.get(path).setValue(text);
   save();renderTree();validate();
 }
+/// Replace a file by one with another path. Tabs keep their place.
+function replaceFile(path,target,text){
+  flush();
+  const isActive=p.active===path||p.active===target;
+  delete p.files[path];p.files[target]=text;
+  docs.delete(path);docs.delete(target);
+  p.tabs=[...new Set(p.tabs.map(f=>f===path?target:f))];
+  if(isActive)openFile(target);else openFile(p.active);
+  validate();
+}
 cm.on('cursorActivity',position);
 id('save').onclick=()=>{save();if(id('state').textContent==='Lokal gespeichert')id('state').textContent+=' ✓'};
 function sidebar(show){$('aside').hidden=!show;id('files').classList.toggle('on',show);cm.refresh()}
@@ -172,7 +189,7 @@ function modal(title,placeholder,submit){
   $('dialog b').textContent=title;body.replaceChildren();
   const field=document.createElement('input');field.placeholder=placeholder;field.required=true;field.maxLength=120;
   field.oninput=()=>field.setCustomValidity('');body.append(field);
-  $('form').onsubmit=e=>{e.preventDefault();const error=submit(field.value.trim());if(error){field.setCustomValidity(error);field.reportValidity()}};
+  $('dialog form').onsubmit=e=>{e.preventDefault();const error=submit(field.value.trim());if(error){field.setCustomValidity(error);field.reportValidity()}};
   dialog.showModal();return field;
 }
 function confirmButton(label){const b=button(body,label,null);b.type='submit';b.className='primary'}
@@ -186,15 +203,24 @@ function selectProject(name){
   flush();dialog.close();db.name=name;p=db.projects[name];docs.clear();folded.clear();openFile(p.active);validate();
   document.dispatchEvent(new Event('projectchange'));
 }
-id('spaces').onclick=id('project').onclick=()=>{
-  modal('Lokale Projekte','neues-projekt',name=>{
+function addProject(name,files){
+  db.projects[name]={files,active:'source/app.d',tabs:['source/app.d']};selectProject(name);
+}
+// The local server adds a choice of templates here.
+let chooseTemplate=null;
+function showProjects(selected){
+  let choice=null;
+  const field=modal('Lokale Projekte','neues-projekt',name=>{
     if(!/^[a-z][a-z0-9-]{0,31}$/.test(name)||name in db.projects)return 'Freien Namen mit Kleinbuchstaben, Zahlen und Bindestrichen wählen.';
-    db.projects[name]=create(name);selectProject(name);
+    if(choice)choice.create(name);else{db.projects[name]=create(name);selectProject(name)}
   });
-  confirmButton('D-Projekt anlegen');body.append(document.createElement('hr'));
+  field.setAttribute('aria-label','Projektname');
+  if(chooseTemplate)choice=chooseTemplate(selected);
+  confirmButton('Projekt anlegen');body.append(document.createElement('hr'));
   for(const name of Object.keys(db.projects))button(body,icon('box')+name,()=>selectProject(name));
   lucide.createIcons();
-};
+}
+id('spaces').onclick=id('project').onclick=()=>showProjects();
 id('search').onclick=()=>{
   const field=modal('Im Projekt suchen','Suchbegriff',()=>results.firstChild?.click());
   const results=document.createElement('div');body.append(results);

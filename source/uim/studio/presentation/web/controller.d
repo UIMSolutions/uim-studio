@@ -6,12 +6,16 @@ import std.file : readText;
 import std.string : lineSplitter, replace, strip, toLower;
 import uim.studio.application.dtos.project;
 import uim.studio.application.services.markdownrenderer;
+import uim.studio.application.usecases.managetemplates;
 import uim.studio.container;
 import uim.studio.domain.entities.language;
 import uim.studio.domain.entities.report;
+import uim.studio.domain.entities.snippet;
+import uim.studio.domain.entities.template_;
 import uim.studio.domain.enumerations.symbols;
 import uim.studio.domain.exceptions.errors;
 import uim.studio.domain.types.debugging;
+import uim.studio.domain.types.recipe : recipeFile;
 import uim.studio.domain.types.toolchain;
 import uim.studio.presentation.http.errors;
 import uim.studio.presentation.http.input;
@@ -36,6 +40,14 @@ final class WebController {
         router.post("/ui/languages/edit", guarded(&editLanguage));
         router.post("/ui/languages/save", guarded(&saveLanguage));
         router.post("/ui/languages/remove", guarded(&removeLanguage));
+        router.post("/ui/snippets", guarded(&showSnippets));
+        router.post("/ui/snippets/edit", guarded(&editSnippet));
+        router.post("/ui/snippets/save", guarded(&saveSnippet));
+        router.post("/ui/snippets/remove", guarded(&removeSnippet));
+        router.post("/ui/templates", guarded(&showTemplates));
+        router.post("/ui/templates/edit", guarded(&editTemplate));
+        router.post("/ui/templates/save", guarded(&saveTemplate));
+        router.post("/ui/templates/remove", guarded(&removeTemplate));
         router.post("/ui/build", guarded(&showBuild));
         router.post("/ui/build/:action", guarded(&build));
         router.post("/ui/debug/start", guarded(&startDebugging));
@@ -119,10 +131,76 @@ final class WebController {
         renderLanguages(project, Language.init, "Sprache gelöscht.", response);
     }
 
+    // Snippets
+
+    private void renderSnippets(Snippet edited, string notice, HTTPServerResponse response) {
+        auto snippets = container.snippets.list;
+        auto languages = container.languages.list;
+        response.render!("fragments/snippets.dt", snippets, languages, edited, notice);
+    }
+
+    private void showSnippets(HTTPServerRequest request, HTTPServerResponse response) {
+        renderSnippets(Snippet.init, "", response);
+    }
+
+    private void editSnippet(HTTPServerRequest request, HTTPServerResponse response) {
+        renderSnippets(container.snippets.get(request.form.get("id", "")), "", response);
+    }
+
+    private void saveSnippet(HTTPServerRequest request, HTTPServerResponse response) {
+        auto snippet = Snippet(request.form.get("id", "").strip, request.form.get("name", "").strip,
+            request.form.get("language", ""), request.form.get("prefix", "").strip,
+            request.form.get("text", "").replace("\r\n", "\n"));
+        if (request.form.get("isNew", "") == "true") container.snippets.create(snippet);
+        else container.snippets.update(snippet);
+        response.headers["HX-Trigger"] = "snippetsChanged";
+        renderSnippets(Snippet.init, snippet.name ~ " gespeichert.", response);
+    }
+
+    private void removeSnippet(HTTPServerRequest request, HTTPServerResponse response) {
+        container.snippets.remove(request.form.get("id", ""));
+        response.headers["HX-Trigger"] = "snippetsChanged";
+        renderSnippets(Snippet.init, "Snippet gelöscht.", response);
+    }
+
+    // Templates
+
+    private void renderTemplates(Template edited, string notice, HTTPServerResponse response) {
+        auto templates = container.templates.list;
+        response.render!("fragments/templates.dt", templates, edited, notice);
+    }
+
+    private void showTemplates(HTTPServerRequest request, HTTPServerResponse response) {
+        renderTemplates(Template.init, "", response);
+    }
+
+    private void editTemplate(HTTPServerRequest request, HTTPServerResponse response) {
+        renderTemplates(container.templates.get(request.form.get("id", "")), "", response);
+    }
+
+    /// New templates get the files of the current project, existing ones only on request.
+    private void saveTemplate(HTTPServerRequest request, HTTPServerResponse response) {
+        const isNew = request.form.get("isNew", "") == "true";
+        auto item = Template(request.form.get("id", "").strip, request.form.get("name", "").strip,
+            request.form.get("description", "").strip.replace("\r\n", "\n"));
+        item.files = isNew || request.form.get("replaceFiles", "") == "true"
+            ? ManageTemplates.filesOf(projectOf(request)) : container.templates.get(item.id).files;
+        if (isNew) container.templates.create(item);
+        else container.templates.update(item);
+        renderTemplates(Template.init, item.name ~ " gespeichert.", response);
+    }
+
+    private void removeTemplate(HTTPServerRequest request, HTTPServerResponse response) {
+        container.templates.remove(request.form.get("id", ""));
+        renderTemplates(Template.init, "Vorlage gelöscht.", response);
+    }
+
     // Toolchain
 
     private void showBuild(HTTPServerRequest request, HTTPServerResponse response) {
-        auto compilers = container.builder.forProject(projectOf(request));
+        auto project = projectOf(request);
+        auto compilers = container.builder.forProject(project);
+        const recipe = recipeFile(project.files);
         const canDebug = container.builder.canDebug;
         string selected = request.form.get("compiler", "");
         if (!compilers.canFind!(item => item.isAvailable && item.compiler.id == selected)) {
@@ -130,7 +208,7 @@ final class WebController {
             foreach (item; compilers)
                 if (item.isAvailable && !selected.length) selected = item.compiler.id;
         }
-        response.render!("fragments/build.dt", compilers, selected, canDebug);
+        response.render!("fragments/build.dt", compilers, selected, canDebug, recipe);
     }
 
     private static ProgramInput inputOf(HTTPServerRequest request) {

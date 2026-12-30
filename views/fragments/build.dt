@@ -27,3 +27,11 @@ h2.tool-title Kompilieren, Starten und Debuggen
       button.btn(type="button", hx-post="/ui/debug/start", disabled="#{!selected.length || !canDebug}", title="#{canDebug ? \"Haltepunkte per Klick neben die Zeilennummer setzen\" : \"gdb ist nicht installiert\"}") Debuggen
       span#build-progress.htmx-indicator.text-secondary(role="status") Läuft …
   #build-result(aria-live="polite")
+- const isJson = recipe == "dub.json";
+- const target = isJson ? "sdl" : "json";
+.card.mt-3
+  .card-body.d-flex.align-items-center.justify-content-between.gap-2
+    div
+      | Paketbeschreibung: 
+      code= recipe
+    button.btn.btn-sm(type="button", data-recipe="#{target}") Zu dub.#{target} wechseln

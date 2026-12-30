@@ -8,6 +8,7 @@ if ('server' in document.documentElement.dataset) {
 
   function show(name, values = {}) {
     flush();
+    endSession();
     active = name;
     tool.hidden = false;
     message.replaceChildren();
@@ -33,7 +34,7 @@ if ('server' in document.documentElement.dataset) {
     cm.refresh();
   }
   for (const b of document.querySelectorAll('[data-tool]'))
-    b.onclick = () => active === b.dataset.tool ? close() : (endSession(), show(b.dataset.tool));
+    b.onclick = () => active === b.dataset.tool ? close() : show(b.dataset.tool);
   id('tool-close').onclick = close;
   document.addEventListener('projectchange', () => { endSession(); if (active) show(active); });
 
@@ -56,7 +57,7 @@ if ('server' in document.documentElement.dataset) {
       const result = {};
       for (const item of await response.json())
         for (const extension of item.extensions)
-          result[extension] = {name: item.name, mode: item.editorMode, template: item.fileTemplate};
+          result[extension] = {id: item.id, name: item.name, mode: item.editorMode, template: item.fileTemplate};
       const previous = languages;
       languages = result;
       for (const path of docs.keys()) {
@@ -72,9 +73,84 @@ if ('server' in document.documentElement.dataset) {
   document.body.addEventListener('languagesChanged', loadLanguages);
   loadLanguages();
 
+  // Snippets
+  let snippets = [];
+  async function loadSnippets() {
+    try {
+      const response = await fetch('/api/v1/snippets', {headers: {'X-UIM-Studio': '1'}});
+      if (response.ok) snippets = await response.json();
+    } catch { /* The previous snippets remain */ }
+  }
+  document.body.addEventListener('snippetsChanged', loadSnippets);
+  loadSnippets();
+  const insertSnippet = enableSnippets(cm, word => {
+    const found = snippets.filter(item => item.prefix === word);
+    const current = language(p.active).id;
+    return (found.find(item => item.language && item.language === current) ?? found.find(item => !item.language))?.text;
+  });
+  function takeSelection(field) {
+    const from = cm.getCursor('from'), before = cm.getLine(from.line).slice(0, from.ch);
+    // The first line may be selected without its indentation
+    const lines = ((before.trim() ? '' : before) + cm.getSelection()).split('\n');
+    const indent = Math.min(...lines.filter(line => line.trim()).map(line => line.match(/^\s*/)[0].length));
+    field.value = lines.map(line => line.slice(Number.isFinite(indent) ? indent : 0)).join('\n');
+    field.focus();
+  }
+
+  // Templates
+  async function post(url, value) {
+    const response = await fetch(url, {method: 'POST', body: JSON.stringify(value),
+      headers: {'X-UIM-Studio': '1', 'Content-Type': 'application/json'}});
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    return result;
+  }
+  chooseTemplate = selected => {
+    const list = document.createElement('select'), status = document.createElement('p');
+    list.className = 'form-select';
+    list.setAttribute('aria-label', 'Vorlage');
+    status.setAttribute('role', 'status');
+    list.append(new Option('Konsolenprogramm', 'console'));
+    body.append(list, status);
+    fetch('/api/v1/templates', {headers: {'X-UIM-Studio': '1'}}).then(async response => {
+      if (!response.ok) throw Error();
+      const value = selected ?? list.value;
+      list.replaceChildren(...(await response.json()).map(item => new Option(item.name, item.id)));
+      list.value = value;
+    }).catch(() => { status.textContent = 'Vorlagen konnten nicht geladen werden.'; });
+    return {async create(name) {
+      try {
+        const result = await post('/api/v1/templates/' + encodeURIComponent(list.value) + '/projects', {name});
+        addProject(name, result.files);
+      } catch (error) { status.textContent = error.message || 'Projekt konnte nicht angelegt werden.'; }
+    }};
+  };
+
+  // Package description
+  async function convertRecipe(format) {
+    const source = recipe(), name = db.name;
+    if (!confirm('Kommentare und Formatierung von ' + source + ' gehen verloren. Umwandeln?')) return;
+    flush();
+    const before = p.files[source];
+    try {
+      const result = await post('/api/v1/recipes', {name, files: p.files, format});
+      if (db.name !== name || p.files[source] !== before) throw Error('Das Projekt wurde inzwischen geändert. Bitte erneut versuchen.');
+      replaceFile(source, result.file, result.content);
+      if (active === 'build') show('build');
+    } catch (error) {
+      const alert = document.createElement('div');
+      alert.className = 'alert alert-danger';
+      alert.setAttribute('role', 'alert');
+      alert.textContent = error.message;
+      message.replaceChildren(alert);
+      message.scrollIntoView({block: 'nearest'});
+    }
+  }
+
   // Breakpoints belong to lines, so they move when the text changes
   const gutter = 'breakpoints';
-  cm.on('gutterClick', (_, line) => {
+  cm.on('gutterClick', (_, line, clicked) => {
+    if (clicked === 'CodeMirror-foldgutter') return;
     const markers = cm.lineInfo(line).gutterMarkers;
     let dot = null;
     if (!markers?.[gutter]) {
@@ -136,11 +212,20 @@ if ('server' in document.documentElement.dataset) {
 
   // Links to the code and actions of the views
   tool.addEventListener('click', event => {
-    const target = event.target.closest('[data-file],[data-comment],[data-document]');
+    const target = event.target.closest('[data-file],[data-comment],[data-document],[data-insert],[data-selection],[data-template],[data-recipe]');
     if (!target) return;
     event.preventDefault();
-    const {file, line, comment, document: action} = target.dataset;
-    if (file) {
+    const {file, line, comment, document: action, insert, selection, template: chosen, recipe: format} = target.dataset;
+    if (insert) {
+      const snippet = snippets.find(item => item.id === insert);
+      if (snippet) insertSnippet(snippet.text);
+    } else if (selection) {
+      takeSelection(id(selection));
+    } else if (chosen) {
+      showProjects(chosen);
+    } else if (format) {
+      convertRecipe(format);
+    } else if (file) {
       if (Object.hasOwn(p.files, file)) openFile(file, Math.max(0, Number(line) - 1));
       if (innerWidth <= 850) tool.hidden = true;
     } else if (comment) {
@@ -175,9 +260,12 @@ if ('server' in document.documentElement.dataset) {
     }
   });
 
-  cm.addKeyMap({'Shift-F12': () => {
+  cm.addKeyMap({'Ctrl-Space': () => show('snippets'), 'Shift-F12': () => {
     const {anchor, head} = cm.findWordAt(cm.getCursor());
     const word = cm.getRange(anchor, head).trim();
     if (/^\w+$/.test(word)) show('analysis', {text: word, locals: 'true'});
-  }, 'F5': () => active === 'build' && content.querySelector('[hx-post="/ui/build/run"]')?.click() || show('build')});
+  }, 'F5': () => {
+    const run = active === 'build' && content.querySelector('[hx-post="/ui/build/run"]');
+    if (run) run.click(); else show('build');
+  }});
 }

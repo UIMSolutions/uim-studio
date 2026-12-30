@@ -6,6 +6,7 @@ import std.file;
 import std.path : buildPath, dirName;
 import std.string : lineSplitter, strip;
 import uim.studio.domain.exceptions.errors;
+import uim.studio.domain.types.recipe;
 import uim.studio.domain.types.toolchain;
 import uim.studio.infrastructure.clients.sandbox;
 import uim.studio.infrastructure.configuration.settings;
@@ -65,6 +66,22 @@ final class ProcessToolchain : Toolchain {
     CommandResult run(BuildJob job, ProgramInput input) {
         auto directory = directoryOf(job.project);
         return sandbox.run(directory, programOf(job) ~ input.arguments, input.standardInput, runTimeout);
+    }
+
+    string convertRecipe(string content, RecipeFormat target) {
+        import std.exception : enforce;
+
+        if (const problem = sandbox.problem) throw new UnavailableException(problem);
+        enforce!UnavailableException(sandbox.find("dub"), "dub ist nicht installiert.");
+        const source = target == RecipeFormat.json ? RecipeFormat.sdl : RecipeFormat.json;
+        // Only the recipe is needed. The dot keeps this apart from projects.
+        auto directory = prepare(".recipes", [source.fileName: content]);
+        const result = sandbox.run(directory,
+            ["dub", "convert", "--format=" ~ (target == RecipeFormat.json ? "json" : "sdl")], null, buildTimeout);
+        const file = buildPath(directory.source, target.fileName);
+        enforce!ValidationException(result.isSuccess && exists(file),
+            "DUB kann " ~ source.fileName ~ " nicht umwandeln: " ~ result.output.strip);
+        return readText(file).strip ~ "\n";
     }
 
     private CommandResult execute(BuildJob job, string[] command) {

@@ -1,8 +1,10 @@
 module uim.studio.persistence.repositories.memory;
 
 import uim.studio.domain.entities.language;
+import uim.studio.domain.entities.snippet;
+import uim.studio.domain.entities.template_;
 import uim.studio.domain.types.workspace;
-import uim.studio.ports.repositories.languages;
+import uim.studio.ports.repositories.items;
 import uim.studio.ports.repositories.snapshots;
 
 /// Snapshots that are lost when the server stops.
@@ -20,13 +22,17 @@ final class MemorySnapshots : SnapshotStore {
     string[] names() { return items.keys; }
 }
 
-/// Languages that are lost when the server stops.
-final class MemoryLanguages : LanguageStore {
-    private Language[string] items;
+/// Items that are lost when the server stops.
+final class MemoryItems(T) : ItemStore!T {
+    private T[string] items;
 
-    Language[] list() { return items.values; }
+    T[] list() { return items.values; }
 
-    void save(Language language) { items[language.id] = language; }
+    void save(T item) { items[item.id] = item; }
 
     bool remove(string id) { return items.remove(id); }
 }
+
+alias MemoryLanguages = MemoryItems!Language;
+alias MemorySnippets = MemoryItems!Snippet;
+alias MemoryTemplates = MemoryItems!Template;
