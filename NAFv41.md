@@ -1,3 +1,4 @@
+12
 # UIM Studio nach NAF 4.1
 
 Architekturbeschreibung von UIM Studio 0.2.0 nach dem Raster des [NATO Architecture Framework 4.1](https://www.nato.int/content/dam/nato/webready/documents/publications-and-reports/NATO-Architecture-Framework-v4-1-en.pdf) (Dokumentversion 2026.03). Sie richtet sich an alle, die das Studio einordnen, betreiben, prüfen oder weiterentwickeln.
