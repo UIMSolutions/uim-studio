@@ -90,3 +90,13 @@ nav button{min-height:0}
 #fold{margin-left:auto}
 #tool .share{width:90px;height:8px}
 #tool .number{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.debug-value{display:flex;align-items:baseline;gap:10px;padding:2px 0;font-size:12px}
+summary.debug-value{cursor:pointer}
+summary.debug-value::before{content:'▸';color:var(--muted);margin-right:-4px}
+details[open]>summary.debug-value::before{content:'▾'}
+.debug-fields{padding-left:16px;border-left:1px solid var(--line);margin-left:4px}
+#tool .debug-value code{white-space:pre-wrap}
+#tool .debug-name{flex:none;color:var(--accent)}
+#tool .debug-changed{background:#6d5a1f80}
+.debug-watch{margin-left:auto;padding:0 6px;color:var(--muted)}
+#watch-form{flex-wrap:nowrap}

@@ -33,6 +33,7 @@ struct Settings {
     bool network;                /// Whether programs may use the network on request
     string readable;             /// Directories for programs on request, separated by colons
     string writable;
+    bool folders;                /// Whether projects in directories of this computer can be edited
     uint buildTimeout = 120;     /// In seconds
     uint runTimeout = 10;
     string logLevel = "info";
@@ -70,6 +71,7 @@ struct Settings {
                 case "access.network": network = value.to!bool; break;
                 case "access.read": readable = value; break;
                 case "access.write": writable = value; break;
+                case "access.folders": folders = value.to!bool; break;
                 case "storage.type": storage = value.to!StorageKind; break;
                 case "storage.path": storagePath = value; break;
                 case "build.sandbox": sandbox = value.to!SandboxKind; break;
@@ -149,6 +151,7 @@ immutable string[2][] environmentVariables = [
     ["STUDIO_ACCESS_NETWORK", "access.network"],
     ["STUDIO_ACCESS_READ", "access.read"],
     ["STUDIO_ACCESS_WRITE", "access.write"],
+    ["STUDIO_ACCESS_FOLDERS", "access.folders"],
     ["STUDIO_STORAGE", "storage.type"],
     ["STUDIO_STORAGE_PATH", "storage.path"],
     ["STUDIO_SANDBOX", "build.sandbox"],
@@ -168,6 +171,7 @@ Settings loadSettings(string file, const string[string] environment, bool isDesk
     if (isDesktop) {
         // Browsers keep projects by address, so the port must not change between starts
         settings.port = 8788;
+        settings.folders = true;
         settings.storagePath = buildPath(environment.get("XDG_DATA_HOME", expandTilde("~/.local/share")), "uim-studio");
         const path = buildPath(environment.get("XDG_CONFIG_HOME", expandTilde("~/.config")), "uim-studio/config.json");
         if (!file.length && exists(path)) file = path;
@@ -181,8 +185,8 @@ Settings loadSettings(string file, const string[string] environment, bool isDesk
     }
     foreach (variable; environmentVariables)
         if (auto value = variable[0] in environment) settings.set(variable[1], *value);
-    // Programs with access to the network could use the API of the studio
-    if (settings.token == "auto" || (!settings.token.length && (isDesktop || settings.network)))
+    // Programs with access to the network could use the API of the studio, other users could change directories
+    if (settings.token == "auto" || (!settings.token.length && (isDesktop || settings.network || settings.folders)))
         settings.token = randomToken();
     settings.validate(file);
     return settings;
@@ -235,7 +239,9 @@ unittest {
     assertThrown!ValidationException(loadSettings(null, ["STUDIO_TOKEN": "short"]));
 
     const desktop = loadSettings(null, ["XDG_DATA_HOME": "/srv/data", "XDG_CONFIG_HOME": "/nonexistent"], true);
-    assert(desktop.storagePath == "/srv/data/uim-studio" && desktop.port == 8788 && desktop.token.length == 64);
+    assert(desktop.storagePath == "/srv/data/uim-studio" && desktop.port == 8788 && desktop.token.length == 64 && desktop.folders);
+    settings = loadSettings(null, ["STUDIO_ACCESS_FOLDERS": "true"]);
+    assert(settings.folders && settings.token.length == 64 && !loadSettings(null, null).folders);
 
     const compiler = readCompiler(parseJSON(
         `{"id":"gcc","name":"GCC","language":"c","executable":"gcc","build":["gcc","-g","-o","{output}","{sources}"]}`));

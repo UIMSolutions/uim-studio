@@ -102,6 +102,7 @@ classDiagram
     class Container {
         +Settings settings
         +Workspaces workspaces
+        +ManageFolders folders
         +ManageLanguages languages
         +ManageSnippets snippets
         +ManageTemplates templates
@@ -115,8 +116,9 @@ classDiagram
         +list() CompilerStatus[]
         +forProject(project) CompilerStatus[]
         +execute(project, compiler, action, mode, input) BuildResult
-        +startDebugging(project, compiler, input, breakpoints, build) DebugState
+        +startDebugging(project, compiler, input, breakpoints, watches, build) DebugState
         +control(session, command) DebugState
+        +watch(session, watches) DebugState
         +convertRecipe(project, target) string
         +close()
     }
@@ -131,6 +133,14 @@ classDiagram
         +save(name, data) SaveResult
         +load(name) string
         +list() string[]
+    }
+    class ManageFolders {
+        +isAvailable() bool
+        +read(directory) Folder
+        +write(directory, changes, isForced) versions
+    }
+    class FolderStore {
+        <<interface>>
     }
     class ManageLanguages
     class ManageSnippets
@@ -148,7 +158,8 @@ classDiagram
     class Debugger {
         <<interface>>
         +isAvailable() bool
-        +start(job, input, breakpoints) DebugState
+        +start(job, input, breakpoints, watches) DebugState
+        +watch(session, watches) DebugState
         +execute(session, command) DebugState
         +isActive() bool
         +close()
@@ -167,6 +178,7 @@ classDiagram
     Container *-- MeasureProject
     Container *-- AnalyzeProject
     Container *-- Workspaces
+    Container *-- ManageFolders
     Container *-- ManageLanguages
     Container *-- ManageSnippets
     Container *-- ManageTemplates
@@ -179,6 +191,7 @@ classDiagram
     ManageSnippets --> ManageLanguages
     AnalyzeProject --> ISourceParser
     Workspaces --> SnapshotStore
+    ManageFolders --> FolderStore
     ManageLanguages --> ItemStore~T~
     ManageSnippets --> ItemStore~T~
     ManageTemplates --> ItemStore~T~
@@ -240,12 +253,15 @@ classDiagram
     }
     SnapshotStore <|.. FileSnapshots
     SnapshotStore <|.. MemorySnapshots
+    FolderStore <|.. DiskFolders
     ItemStore~T~ <|.. FileItems~T~
     ItemStore~T~ <|.. MemoryItems~T~
     ItemStore~T~ ..> Language : T
     ItemStore~T~ ..> Snippet : T
     ItemStore~T~ ..> Template : T
 ```
+
+`DiskFolders` liest und schreibt Projektordner des Benutzers direkt und lehnt Änderungen ab, wenn eine Datei inzwischen eine andere Version hat.
 
 `storage.type` entscheidet, ob der `Container` die Klassen für Dateien oder für den Arbeitsspeicher einsetzt. `FileSnapshots` überschreibt nie: Eine Sicherung wird vollständig geschrieben und dann per Hardlink unter ihrem Namen veröffentlicht. `FileItems` ersetzt Einträge durch Umbenennen.
 
@@ -576,10 +592,10 @@ sequenceDiagram
     alt Build fehlgeschlagen
         U-->>B: Diagnosen
     else Build erfolgreich
-        U->>D: start(job, input, breakpoints)
-        D->>G: starten, Haltepunkte setzen, -exec-run
+        U->>D: start(job, input, breakpoints, watches)
+        D->>G: starten, values.py laden, Haltepunkte setzen, -exec-run
         G-->>D: stopped
-        D->>G: Aufrufliste und Variablen lesen
+        D->>G: Aufrufliste, Variablen und überwachte Werte lesen
         G-->>D: Werte
         D-->>B: DebugState mit Sitzungskennung
         loop bis das Programm endet
@@ -595,7 +611,7 @@ sequenceDiagram
     end
 ```
 
-`BuildProject` verlangt, dass jeder Haltepunkt zu einer Projektdatei gehört. Während einer Sitzung lehnt es weitere Builds, Messungen und Sitzungen ab.
+`BuildProject` verlangt, dass jeder Haltepunkt zu einer Projektdatei gehört und jeder überwachte Wert ein Pfad aus Namen, Feldern und Elementen ist. `values.py` liest Structs, Klassen und JSON nur aus dem Speicher und ruft keine Funktionen des Programms auf. Während einer Sitzung lehnt es weitere Builds, Messungen und Sitzungen ab.
 
 ## Sequenz: Desktop-Modus
 

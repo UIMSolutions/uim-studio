@@ -69,9 +69,11 @@ final class BuildProject {
 
     /// Compile the project and start it in the debugger.
     /// Params:
+    ///   watches = paths of values to watch
     ///   build = receives the compiler output. The result only counts if the build succeeded.
     DebugState startDebugging(Project project, string compiler, ProgramInput input, Breakpoint[] breakpoints,
-        out BuildResult build) {
+        string[] watches, out BuildResult build) {
+        checkWatches(watches);
         auto job = prepare(project, compiler, BuildMode.debug_, input);
         enforce!UnavailableException(debugger.isAvailable, "Der Debugger gdb ist nicht installiert.");
         enforce!ValidationException(breakpoints.length <= 100, "Höchstens 100 Haltepunkte sind möglich.");
@@ -83,13 +85,28 @@ final class BuildProject {
         scope(exit) unlock();
         build.build = toolchain.build(job);
         build.diagnostics = parseDiagnostics(build.build.output);
-        return build.build.isSuccess ? debugger.start(job, input, breakpoints) : DebugState.init;
+        return build.build.isSuccess ? debugger.start(job, input, breakpoints, watches) : DebugState.init;
     }
 
     DebugState control(string session, DebugCommand command) {
         lock();
         scope(exit) unlock();
         return debugger.execute(session, command);
+    }
+
+    /// Watch other values during a session.
+    DebugState watch(string session, string[] watches) {
+        checkWatches(watches);
+        lock();
+        scope(exit) unlock();
+        return debugger.watch(session, watches);
+    }
+
+    private static void checkWatches(const string[] watches) {
+        enforce!ValidationException(watches.length <= maxWatches, "Höchstens 50 Werte können überwacht werden.");
+        foreach (path; watches)
+            enforce!ValidationException(isValuePath(path),
+                "„" ~ path ~ "“ kann nicht überwacht werden. Möglich sind Namen, Felder und Elemente wie bestellung.posten[0].name.");
     }
 
     /// Recipe of the project in the other format. The caller replaces the file.
@@ -159,7 +176,8 @@ version (unittest) package final class FakeTools : Toolchain, Debugger {
     string readProfile(BuildJob job) { return profile; }
     string convertRecipe(string content, RecipeFormat target) { return target.fileName ~ content; }
     bool isAvailable() { return true; }
-    DebugState start(BuildJob, ProgramInput, Breakpoint[]) { active = true; return DebugState("s"); }
+    DebugState start(BuildJob, ProgramInput, Breakpoint[], string[]) { active = true; return DebugState("s"); }
+    DebugState watch(string, string[] watches) { calls ~= watches; return DebugState("s"); }
     DebugState execute(string, DebugCommand) { active = false; return DebugState("s", DebugStatus.finished); }
     bool isActive() { return active; }
     void close() { active = false; }
@@ -188,11 +206,14 @@ unittest {
     assertThrown!NotFoundException(execute("rm", BuildAction.compile));
 
     BuildResult build;
-    assert(builder.startDebugging(project, "dmd", input, null, build).session is null);
+    assert(builder.startDebugging(project, "dmd", input, null, null, build).session is null);
     tools.exitCode = 0;
     assertThrown!ValidationException(
-        builder.startDebugging(project, "dmd", input, [Breakpoint("/etc/passwd", 1)], build));
-    assert(builder.startDebugging(project, "dmd", input, [Breakpoint("source/app.d", 1)], build).session == "s");
+        builder.startDebugging(project, "dmd", input, [Breakpoint("/etc/passwd", 1)], null, build));
+    assert(builder.startDebugging(project, "dmd", input, [Breakpoint("source/app.d", 1)], ["a.b"], build).session == "s");
+    builder.watch("s", ["a[1]"]);
+    assert(tools.calls[$ - 1] == "a[1]");
+    assertThrown!ValidationException(builder.watch("s", ["a()"]));
     assertThrown!UnavailableException(execute("dmd", BuildAction.compile));
     builder.control("s", DebugCommand.stop);
     execute("dmd", BuildAction.compile);

@@ -56,6 +56,7 @@ final class WebController {
         router.post("/ui/performance/benchmark", guarded(&benchmark));
         router.post("/ui/performance/profile/:kind", guarded(&profile));
         router.post("/ui/debug/start", guarded(&startDebugging));
+        router.post("/ui/debug/watch", guarded(&watch));
         router.post("/ui/debug/:command", guarded(&controlDebugger));
         router.post("/ui/analysis", guarded(&analyze));
         router.post("/ui/documentation", guarded(&document));
@@ -64,7 +65,8 @@ final class WebController {
     /// The same page works without a server, see README. This attribute enables the server tools.
     private void showStudio(HTTPServerRequest request, HTTPServerResponse response) {
         response.headers["Cache-Control"] = "no-cache";
-        response.writeBody(readText(buildPath(resourceDirectory, "index.html")).replace("<html ", "<html data-server "),
+        response.writeBody(readText(buildPath(resourceDirectory, "index.html")).replace("<html ",
+            container.folders.isAvailable ? "<html data-server data-folders " : "<html data-server "),
             "text/html; charset=utf-8");
     }
 
@@ -271,7 +273,8 @@ final class WebController {
     private void startDebugging(HTTPServerRequest request, HTTPServerResponse response) {
         BuildResult result;
         const state = container.builder.startDebugging(projectOf(request), request.form.get("compiler", ""),
-            inputOf(request), parseBreakpoints(lines(request.form.get("breakpoints", ""))), result);
+            inputOf(request), parseBreakpoints(lines(request.form.get("breakpoints", ""))),
+            lines(request.form.get("watches", "")), result);
         if (state.session.length) response.render!("fragments/debug.dt", state);
         else response.render!("fragments/result.dt", result);
     }
@@ -279,6 +282,11 @@ final class WebController {
     private void controlDebugger(HTTPServerRequest request, HTTPServerResponse response) {
         const state = container.builder.control(request.form.get("session", ""),
             parseCommand(request.params["command"]));
+        response.render!("fragments/debug.dt", state);
+    }
+
+    private void watch(HTTPServerRequest request, HTTPServerResponse response) {
+        const state = container.builder.watch(request.form.get("session", ""), lines(request.form.get("watches", "")));
         response.render!("fragments/debug.dt", state);
     }
 

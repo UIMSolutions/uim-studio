@@ -37,7 +37,11 @@ interface Debugger {
     bool isAvailable();
     /// Start the program that `Toolchain.build` has created. It pauses at the
     /// breakpoints, or at the start of main if there are none.
-    DebugState start(BuildJob job, ProgramInput input, Breakpoint[] breakpoints);
+    /// Params:
+    ///   watches = paths of values that every state contains
+    DebugState start(BuildJob job, ProgramInput input, Breakpoint[] breakpoints, string[] watches);
+    /// Replace the watched values.
+    DebugState watch(string session, string[] watches);
     DebugState execute(string session, DebugCommand command);
     /// Whether a program is currently being debugged.
     bool isActive();

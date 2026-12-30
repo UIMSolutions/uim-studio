@@ -25,7 +25,7 @@ struct Template {
             "Der Name braucht 1 bis 60 Zeichen.");
         enforce!ValidationException(description.length <= 500, "Die Beschreibung ist länger als 500 Zeichen.");
         enforce!ValidationException(validFileSet(files), "Ungültige Dateien. Erlaubt sind 256 Dateien und 1 MiB "
-            ~ "mit dub.json oder dub.sdl und source/app.d.");
+            ~ "mit dub.json oder dub.sdl.");
     }
 
     /// Files of a new project.

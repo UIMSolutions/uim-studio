@@ -42,7 +42,7 @@ final class GdbDebugger : Debugger {
 
     void close() { if (session !is null) session.close(); }
 
-    DebugState start(BuildJob job, ProgramInput input, Breakpoint[] breakpoints) {
+    DebugState start(BuildJob job, ProgramInput input, Breakpoint[] breakpoints, string[] watches) {
         if (isActive) throw new UnavailableException("Es läuft bereits eine Debug-Sitzung.");
         const program = toolchain.programOf(job);
         auto directory = toolchain.directoryOf(job.project);
@@ -63,6 +63,8 @@ final class GdbDebugger : Debugger {
             // The program must not write into the protocol
             `exec-wrapper /bin/sh -c 'exec "$0" "$@" <` ~ inputName ~ ` >` ~ outputName ~ ` 2>&1'`])
             session.command("-gdb-set " ~ option);
+        session.loadValues();
+        session.watches = watches;
         enum lineBuffering = "/usr/libexec/coreutils/libstdbuf.so";
         if (exists(lineBuffering)) {
             // Show the output of the program while it is paused
@@ -89,13 +91,20 @@ final class GdbDebugger : Debugger {
             if (session.isRunning) session.interrupt();
         } else if (session.isRunning) {
             session.waitForStop(1.seconds);
-        } else final switch (command) {
+        } else if (command != DebugCommand.inspect) final switch (command) {
             case DebugCommand.next: session.resume("-exec-next"); break;
             case DebugCommand.step: session.resume("-exec-step"); break;
             case DebugCommand.finish: session.resume("-exec-finish"); break;
             case DebugCommand.continue_: session.resume("-exec-continue"); break;
-            case DebugCommand.pause, DebugCommand.stop: assert(false);
+            case DebugCommand.pause, DebugCommand.stop, DebugCommand.inspect: assert(false);
         }
+        return session.state();
+    }
+
+    DebugState watch(string id, string[] watches) {
+        if (!isActive || session.id != id) throw new NotFoundException("Die Debug-Sitzung ist beendet.");
+        session.touch();
+        session.watches = watches;
         return session.state();
     }
 
@@ -115,10 +124,13 @@ private final class Session {
     string root;
     string outputFile;
     string reason;
+    string[] watches;
     ProcessPipes pipes;
     bool isClosed;
     bool isRunning;
     private uint lastToken;
+    private bool hasValues;               /// Whether gdb knows the commands of values.py
+    private Variable[string] previous;    /// Watched values at the last pause
     private GdbRecord[uint] results;
     private LocalManualEvent changed;
     private Timer idle;
@@ -231,6 +243,21 @@ private final class Session {
         return record.values;
     }
 
+    /// Add commands that show the content of D values. They need gdb 12 with Python.
+    void loadValues() {
+        import std.digest : toHexString;
+
+        static immutable script = import("gdb/values.py");
+        try {
+            command(`-interpreter-exec console "python exec(bytes.fromhex('`
+                ~ (cast(immutable(ubyte)[]) script).toHexString ~ `').decode())"`);
+            hasValues = true;
+        } catch (ValidationException error) {
+            import vibe.core.log : logWarn;
+            logWarn("Values of structs and classes are shown in the format of gdb: %s", error.msg);
+        }
+    }
+
     /// Continue the program and wait a moment for the next stop.
     void resume(string text) {
         isRunning = true;
@@ -261,6 +288,9 @@ private final class Session {
         // Closed sessions and running programs have no readable stack
         result.status = isClosed ? DebugStatus.finished : isRunning ? DebugStatus.running : DebugStatus.paused;
         result.reason = isRunning ? "Programm läuft" : reason.length ? reason : "Debugger beendet";
+        // Values of a running program are unknown, but the user can still change the list
+        if (result.status == DebugStatus.running)
+            foreach (path; watches) result.watches ~= Variable(path, "Programm läuft", null, true);
         result.output = readOutput();
         return result;
     }
@@ -276,6 +306,11 @@ private final class Session {
             if (file.startsWith(root)) item.location = Location(file[root.length .. $], text(frame, "line").to!size_t);
             state.frames ~= item;
         }
+        state.watches = readWatches();
+        if (hasValues) {
+            state.variables = variablesOf(command("-studio-variables"));
+            return;
+        }
         auto variables = command("-stack-list-variables --all-values");
         if ("variables" in variables) foreach (variable; variables["variables"].array) {
             if (state.variables.length == 200) break;
@@ -283,6 +318,36 @@ private final class Session {
             state.variables ~= Variable(text(variable, "name"),
                 value.length > 500 ? toText(cast(const(ubyte)[]) value[0 .. 500]) ~ " …" : value);
         }
+    }
+
+    private static Variable[] variablesOf(JSONValue answer, string key = "variables") {
+        Variable[] result;
+        if (key in answer) foreach (item; answer[key].array)
+            result ~= Variable(item["name"].str, item["value"].str, variablesOf(item, "fields"), ("error" in item) !is null);
+        return result;
+    }
+
+    private Variable[] readWatches() {
+        import std.array : replace;
+
+        Variable[] result;
+        string arguments;
+        foreach (path; watches) {
+            const argument = ` "` ~ path.replace(`"`, `\"`) ~ `"`;
+            arguments ~= argument;
+            if (hasValues) continue;
+            try result ~= Variable(path, command("-data-evaluate-expression" ~ argument)["value"].str);
+            catch (ValidationException) result ~= Variable(path, "hier nicht verfügbar", null, true);
+        }
+        if (hasValues && watches.length) result = variablesOf(command("-studio-watch" ~ arguments));
+        Variable[string] current;
+        foreach (ref item; result) {
+            current[item.name] = item;
+            const before = item.name in previous;
+            if (before) item.isChanged = *before != item;
+        }
+        previous = current;
+        return result;
     }
 
     /// The last part of what the program has printed. The program controls the

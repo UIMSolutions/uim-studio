@@ -34,12 +34,12 @@ if ('server' in document.documentElement.dataset) {
         const response=await fetch(endpoint+encodeURIComponent(name),{headers});
         if (!response.ok) throw Error();
         const files=await response.json();
-        if (!Object.hasOwn(files,'source/app.d') || !(Object.hasOwn(files,'dub.json') || Object.hasOwn(files,'dub.sdl')) ||
+        if (!(Object.hasOwn(files,'dub.json') || Object.hasOwn(files,'dub.sdl')) ||
           Object.entries(files).some(([path,v])=>typeof v!=='string' || path in Object.prototype ||
           !/^[\w-][\w.-]*(\/[\w-][\w.-]*)*$/.test(path))) throw Error();
         let copy=name;
         for(let i=1;copy in db.projects;i++) copy=name.slice(0,22)+'-'+i;
-        db.projects[copy]={files,active:'source/app.d',tabs:['source/app.d']};
+        db.projects[copy]={files,active:mainFile(files),tabs:[mainFile(files)]};
         selectProject(copy);
       } catch {status.textContent='Sicherung konnte nicht geöffnet werden.'}
     }

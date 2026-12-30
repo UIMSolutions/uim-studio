@@ -55,15 +55,26 @@ let writable=true;
 try{const data=localStorage.getItem(key); if(data) db=JSON.parse(data)}
 catch{writable=false}
 let p=db.projects[db.name], folded=new Set(), errors=[], docs=new Map(),mode='output';
-const cm=CodeMirror(id('editor'),{theme:'studio',lineNumbers:true,foldGutter:true,foldOptions:{widget:'…'},gutters:['breakpoints','CodeMirror-linenumbers','CodeMirror-foldgutter'],indentUnit:4,tabSize:4,autoCloseBrackets:true,matchBrackets:true,styleActiveLine:true,extraKeys:{Tab:c=>c.somethingSelected()?c.indentSelection('add'):c.replaceSelection('    '),F9:'toggleFold','Shift-F9':'foldAll','Ctrl-F9':'unfoldAll','Cmd-F9':'unfoldAll','Ctrl-S':save,'Cmd-S':save}});
+const cm=CodeMirror(id('editor'),{theme:'studio',lineNumbers:true,foldGutter:true,foldOptions:{widget:'…'},gutters:['breakpoints','CodeMirror-linenumbers','CodeMirror-foldgutter'],indentUnit:4,tabSize:4,autoCloseBrackets:true,matchBrackets:true,styleActiveLine:true,extraKeys:{Tab:c=>c.somethingSelected()?c.indentSelection('add'):c.replaceSelection('    '),F9:'toggleFold','Shift-F9':'foldAll','Ctrl-F9':'unfoldAll','Cmd-F9':'unfoldAll','Ctrl-S':saveAll,'Cmd-S':saveAll}});
 for(const [name,command] of [['fold','foldAll'],['unfold','unfoldAll']])id(name).onclick=()=>{cm.execCommand(command);cm.focus()};
+// The desktop mode adds projects in directories here, see folders.js.
+let folders=null, syncing=false;
+/// Remember that a file differs from the one in the directory of the project.
+function touch(path){if(p.folder&&!p.changed.includes(path))p.changed.push(path)}
+function stored(){
+  // The files of other directories are read again when they are opened, but not the unsaved changes
+  return {...db,projects:Object.fromEntries(Object.entries(db.projects).map(([name,item])=>[name,!item.folder||name===db.name?item:
+    {...item,files:Object.fromEntries(Object.entries(item.files).filter(([path])=>item.changed.includes(path)))}]))};
+}
 function save(){
   try{
     if(!writable)throw Error();
-    localStorage.setItem(key,JSON.stringify(db));
-    id('state').textContent='Lokal gespeichert';
+    localStorage.setItem(key,JSON.stringify(stored()));
+    id('state').textContent=!p.folder?'Lokal gespeichert':p.changed.length?p.changed.length+' geändert · Strg+S speichert im Ordner':'Im Ordner gespeichert';
   }catch{id('state').textContent='Ungespeichert · ZIP exportieren'}
 }
+/// The user wants to save.
+function saveAll(){flush();save();folders?.save()}
 // By file extension. The local server replaces this with its own languages.
 let languages={d:{name:'D',mode:'text/x-d',template:'module {module};\n'},json:{name:'JSON',mode:'application/json',template:'{}\n'},md:{name:'Markdown',mode:'text/x-markdown',template:''}};
 function language(path){const k=path.split('.').pop();return Object.hasOwn(languages,k)?languages[k]:{name:'Text',mode:'',template:''}}
@@ -137,18 +148,18 @@ function validate(){
     const sdl=key=>p.files[file].match(RegExp('^\\s*'+key+'\\s+["`]([^"`]*)["`]','m'))?.[1];
     const manifest=file==='dub.sdl'?{name:sdl('name'),targetType:sdl('targetType')}:JSON.parse(p.files[file]);
     if(typeof manifest?.name!=='string'||!manifest.name.trim())errors.push(file+' braucht einen Projektnamen.');
-    if(manifest?.targetType!=='executable')errors.push(file+': Das Studio erwartet targetType „executable“.');
+    if(!p.folder&&manifest?.targetType!=='executable')errors.push(file+': Das Studio erwartet targetType „executable“.');
   }catch{errors.push(file+' enthält ungültiges JSON.')}
   if('dub.json' in p.files&&'dub.sdl' in p.files)errors.push('dub.json und dub.sdl sind vorhanden. DUB verwendet dub.json.');
-  if(!/\b(?:void|int)\s+main\s*\(/.test(p.files['source/app.d']))errors.push('Kein main-Einstieg in source/app.d erkannt.');
+  if(!p.folder&&!/\b(?:void|int)\s+main\s*\(/.test(p.files['source/app.d']??''))errors.push('Kein main-Einstieg in source/app.d erkannt.');
   log();
 }
 function log(){
   id('issues').textContent='Probleme ('+errors.length+')';
   for(const k of ['output','issues'])id(k).classList.toggle('on',mode===k);
   const el=id('log');el.replaceChildren();
-  if(mode==='output')el.textContent='› Projektprüfung · '+db.name+'\n  '+recipe()+' (name, targetType) · source/app.d (main)\n';
-  if(errors.length)for(const e of errors)button(el,icon('alert-circle')+e,()=>openFile(e.startsWith('dub')?recipe():'source/app.d'));
+  if(mode==='output')el.textContent='› Projektprüfung · '+db.name+'\n  '+recipe()+(p.folder?' (name) · '+p.folder:' (name, targetType) · source/app.d (main)')+'\n';
+  if(errors.length)for(const e of errors)button(el,icon('alert-circle')+e,()=>openFile(e.startsWith('dub')?recipe():mainFile(p.files)));
   else{const span=document.createElement('span');span.className='good';span.textContent='✓ Keine Auffälligkeiten · lokale Prüfung ohne Compiler';el.append(span)}
   lucide.createIcons();
 }
@@ -160,11 +171,12 @@ id('check').onclick=()=>{mode='output';panel(true);validate();id('log').prepend(
 // Saving and checking the whole project on every key press is slow for large projects.
 let pending=0;
 function flush(){if(pending){clearTimeout(pending);pending=0;save();outline();validate()}}
-cm.on('change',()=>{p.files[p.active]=cm.getValue();clearTimeout(pending);pending=setTimeout(flush,250)});
+cm.on('change',()=>{if(syncing)return;touch(p.active);p.files[p.active]=cm.getValue();clearTimeout(pending);pending=setTimeout(flush,250)});
 addEventListener('pagehide',flush);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 /// Change a file from outside of the editor.
 function setFile(path,text){
+  touch(path);
   p.files[path]=text;
   if(docs.has(path))docs.get(path).setValue(text);
   save();renderTree();validate();
@@ -173,6 +185,7 @@ function setFile(path,text){
 function replaceFile(path,target,text){
   flush();
   const isActive=p.active===path||p.active===target;
+  touch(path);touch(target);
   delete p.files[path];p.files[target]=text;
   docs.delete(path);docs.delete(target);
   p.tabs=[...new Set(p.tabs.map(f=>f===path?target:f))];
@@ -180,7 +193,7 @@ function replaceFile(path,target,text){
   validate();
 }
 cm.on('cursorActivity',position);
-id('save').onclick=()=>{save();if(id('state').textContent==='Lokal gespeichert')id('state').textContent+=' ✓'};
+id('save').onclick=()=>{saveAll();if(id('state').textContent==='Lokal gespeichert')id('state').textContent+=' ✓'};
 function sidebar(show){$('aside').hidden=!show;id('files').classList.toggle('on',show);cm.refresh()}
 id('files').onclick=()=>sidebar($('aside').hidden);
 const dialog=$('dialog'), body=id('body');
@@ -196,15 +209,22 @@ function confirmButton(label){const b=button(body,label,null);b.type='submit';b.
 id('add').onclick=()=>{
   modal('Neue Datei','source/domain/order.d',path=>{
     if(!/^[a-zA-Z0-9_][\w.-]*(\/[a-zA-Z0-9_][\w.-]*)*$/.test(path)||Object.keys(p.files).some(f=>f===path||f.startsWith(path+'/')||path.startsWith(f+'/'))||path in Object.prototype)return 'Ungültiger oder bereits belegter Pfad.';
-    p.files[path]=template(path);folded.clear();dialog.close();openFile(path);
+    p.files[path]=template(path);touch(path);folded.clear();dialog.close();openFile(path);
   });confirmButton('Datei anlegen');
 };
-function selectProject(name){
-  flush();dialog.close();db.name=name;p=db.projects[name];docs.clear();folded.clear();openFile(p.active);validate();
+/// Params: isFresh = whether the files of a directory have just been read
+function selectProject(name,isFresh=false){
+  flush();
+  if(db.projects[name].folder&&!isFresh){folders?.select(name);return}
+  dialog.close();db.name=name;p=db.projects[name];docs.clear();folded.clear();openFile(p.active);validate();
   document.dispatchEvent(new Event('projectchange'));
 }
+/// The file that is shown first.
+function mainFile(files){
+  return 'source/app.d' in files?'source/app.d':Object.keys(files).filter(f=>f.endsWith('.d')).sort()[0]??('dub.json' in files?'dub.json':'dub.sdl');
+}
 function addProject(name,files){
-  db.projects[name]={files,active:'source/app.d',tabs:['source/app.d']};selectProject(name);
+  db.projects[name]={files,active:mainFile(files),tabs:[mainFile(files)]};selectProject(name);
 }
 // The local server adds a choice of templates here.
 let chooseTemplate=null;
@@ -217,7 +237,8 @@ function showProjects(selected){
   field.setAttribute('aria-label','Projektname');
   if(chooseTemplate)choice=chooseTemplate(selected);
   confirmButton('Projekt anlegen');body.append(document.createElement('hr'));
-  for(const name of Object.keys(db.projects))button(body,icon('box')+name,()=>selectProject(name));
+  folders?.show();
+  for(const [name,item] of Object.entries(db.projects))button(body,icon(item.folder?'folder':'box')+name,()=>selectProject(name)).title=item.folder??'';
   lucide.createIcons();
 }
 id('spaces').onclick=id('project').onclick=()=>showProjects();

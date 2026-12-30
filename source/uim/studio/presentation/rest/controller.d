@@ -11,6 +11,7 @@ import uim.studio.domain.entities.language;
 import uim.studio.domain.entities.snippet;
 import uim.studio.domain.entities.template_;
 import uim.studio.domain.exceptions.errors;
+import uim.studio.domain.types.folder;
 import uim.studio.domain.types.recipe : fileName;
 import uim.studio.domain.types.toolchain;
 import uim.studio.domain.types.workspace : maxBytes;
@@ -35,6 +36,8 @@ final class RestController {
         router.get(prefix ~ "/snapshots/", guarded(&listSnapshots));
         router.get(prefix ~ "/snapshots/:name", guarded(&loadSnapshot));
         router.post(prefix ~ "/snapshots/:name", guarded(&saveSnapshot));
+        router.post(prefix ~ "/folders/read", guarded(&readFolder));
+        router.post(prefix ~ "/folders/write", guarded(&writeFolder));
         router.get(prefix ~ "/languages", guarded(&listLanguages));
         router.post(prefix ~ "/languages", guarded(&createLanguage));
         router.put(prefix ~ "/languages/:id", guarded(&updateLanguage));
@@ -57,6 +60,7 @@ final class RestController {
         router.post(prefix ~ "/profiles", guarded(&profile));
         router.post(prefix ~ "/debug", guarded(&startDebugging));
         router.post(prefix ~ "/debug/:session/:command", guarded(&controlDebugger));
+        router.put(prefix ~ "/debug/:session/watches", guarded(&watch));
         router.post(prefix ~ "/analysis", guarded(&analyze));
         router.post(prefix ~ "/documentation", guarded(&document));
         router.any(prefix ~ "/*", guarded((request, response) {
@@ -136,6 +140,21 @@ final class RestController {
             case SaveResult.conflict: response.writeBody("Conflict", HttpStatus.Conflict, "text/plain"); break;
             case SaveResult.invalid: response.writeBody("Invalid", HttpStatus.BadRequest, "text/plain"); break;
         }
+    }
+
+    // Folders
+
+    private void readFolder(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, toJson(container.folders.read(text(readObject(request), "path"))));
+    }
+
+    private void writeFolder(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        // A change without content removes the file
+        auto changes = json["changes"].array.map!(item => FileChange(text(item, "file"), "content" !in item,
+            text(item, "content"), text(item, "version"))).array;
+        send(response, JSONValue(["versions": container.folders.write(text(json, "path"), changes,
+            "force" in json ? json["force"].boolean : false)]));
     }
 
     // Languages
@@ -280,7 +299,7 @@ final class RestController {
         BuildResult build;
         auto state = container.builder.startDebugging(projectOf(json), text(json, "compiler"),
             inputOf(json),
-            parseBreakpoints(texts(json, "breakpoints")), build);
+            parseBreakpoints(texts(json, "breakpoints")), texts(json, "watches"), build);
         if (state.session.length) send(response, toJson(state), HttpStatus.Created);
         else send(response, toJson(build), HttpStatus.UnprocessableContent);
     }
@@ -288,6 +307,11 @@ final class RestController {
     private void controlDebugger(HTTPServerRequest request, HTTPServerResponse response) {
         send(response, toJson(container.builder.control(request.params["session"],
             parseCommand(request.params["command"]))));
+    }
+
+    private void watch(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        send(response, toJson(container.builder.watch(request.params["session"], texts(json, "watches"))));
     }
 
     // Analysis

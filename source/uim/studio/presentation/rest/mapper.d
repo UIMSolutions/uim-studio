@@ -13,6 +13,7 @@ import uim.studio.domain.entities.template_;
 import uim.studio.domain.enumerations.symbols;
 import uim.studio.domain.types.access;
 import uim.studio.domain.types.debugging;
+import uim.studio.domain.types.folder;
 import uim.studio.domain.types.toolchain;
 
 /// Name of an enumeration value, without the underscore that avoids D keywords.
@@ -55,6 +56,16 @@ JSONValue toSummary(const Template item) {
 JSONValue toJson(const Template item) {
     auto result = toSummary(item);
     result["files"] = JSONValue(item.files);
+    return result;
+}
+
+JSONValue toJson(const Folder folder) {
+    JSONValue result;
+    result["path"] = folder.path;
+    result["name"] = folder.name;
+    result["files"] = JSONValue(folder.files);
+    result["versions"] = JSONValue(folder.versions);
+    result["skipped"] = folder.skipped.dup;
     return result;
 }
 
@@ -142,6 +153,14 @@ JSONValue toJson(const Profile profile) {
     return result;
 }
 
+private JSONValue toJson(const Variable variable) {
+    JSONValue result;
+    result["name"] = variable.name;
+    result["value"] = variable.value;
+    if (variable.fields.length) result["fields"] = variable.fields.map!(item => toJson(item)).array;
+    return result;
+}
+
 JSONValue toJson(const DebugState state) {
     JSONValue result;
     result["session"] = state.session;
@@ -153,7 +172,13 @@ JSONValue toJson(const DebugState state) {
         json["name"] = item.name;
         return json;
     }).array;
-    result["variables"] = state.variables.map!(item => JSONValue(["name": item.name, "value": item.value])).array;
+    result["variables"] = state.variables.map!(item => toJson(item)).array;
+    result["watches"] = state.watches.map!((item) {
+        auto json = toJson(item);
+        json["isMissing"] = item.isMissing;
+        json["isChanged"] = item.isChanged;
+        return json;
+    }).array;
     return result;
 }
 

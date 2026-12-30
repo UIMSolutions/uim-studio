@@ -17,16 +17,42 @@
         button.btn.btn-sm.btn-primary(type="button", hx-post="/ui/debug/pause") Anhalten
         button.btn.btn-sm(type="button", hx-post="/ui/debug/continue") Aktualisieren
       button.btn.btn-sm.btn-outline-danger(type="button", hx-post="/ui/debug/stop") Beenden
+  - void showButton(string path, string parent, bool isWatch)
+    - if (isWatch && !parent.length)
+      button.debug-watch(type="button", data-unwatch="#{path}", title="Nicht mehr überwachen", aria-label="#{path} nicht mehr überwachen") ×
+    - else if (!isWatch && isValuePath(path))
+      button.debug-watch(type="button", data-watch="#{path}", title="Diesen Wert überwachen", aria-label="#{path} überwachen") +
+  - void show(const Variable item, string parent, bool isWatch)
+    - const path = pathOf(parent, item.name);
+    - if (item.fields.length)
+      details(data-path="#{(isWatch ? \"w:\" : \"v:\") ~ path}", open="#{!parent.length}")
+        summary.debug-value
+          code.debug-name= item.name
+          code.text-break(class="#{item.isChanged ? \"debug-changed\" : \"\"}")= item.value
+          - showButton(path, parent, isWatch);
+        .debug-fields
+          - foreach (field; item.fields)
+            - show(field, path, isWatch);
+    - else
+      .debug-value
+        code.debug-name= item.name
+        - if (item.isMissing)
+          span.text-secondary= item.value
+        - else
+          code.text-break(class="#{item.isChanged ? \"debug-changed\" : \"\"}")= item.value
+        - showButton(path, parent, isWatch);
+  - if (!isFinished)
+    h4 Überwachte Werte
+    - foreach (item; state.watches)
+      - show(item, "", true);
+    form#watch-form.input-group.input-group-sm.my-2
+      input.form-control(name="path", aria-label="Wert überwachen", placeholder="z. B. bestellung.posten[0].name", maxlength="200", autocomplete="off", spellcheck="false")
+      button.btn(type="submit") Überwachen
   - if (state.variables.length)
     h4 Variablen
-    table.table.table-sm
-      tbody
-        - foreach (variable; state.variables)
-          tr
-            td
-              code= variable.name
-            td.text-break
-              code= variable.value
+    .mb-3
+      - foreach (item; state.variables)
+        - show(item, "", false);
   - if (state.frames.length)
     h4 Aufrufliste
     ol.list-unstyled

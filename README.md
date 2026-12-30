@@ -1,3 +1,5 @@
+cd 
+
 # UIM Studio
 
 Lokale Entwicklungsumgebung für die Programmiersprache D. UIM Studio läuft im Browser oder in einem eigenen Fenster und kann D-Projekte bearbeiten, bauen, debuggen, messen, analysieren und dokumentieren. Compiler und Programme laufen dabei in einer Sandbox.
@@ -26,19 +28,19 @@ dub build --compiler=ldc2
 ./bin/uim-studio
 ```
 
-Danach <http://127.0.0.1:8787> öffnen. Das Beispielprojekt ist bereits geladen, F5 öffnet die Build-Ansicht, ein weiteres F5 übersetzt und startet es.
+Danach [http://127.0.0.1:8787](http://127.0.0.1:8787) öffnen. Das Beispielprojekt ist bereits geladen, F5 öffnet die Build-Ansicht, ein weiteres F5 übersetzt und startet es.
 
 ## Betriebsarten
 
-| | Statisch | Server | Desktop | Flatpak |
-| --- | --- | --- | --- | --- |
-| Start | beliebiger Webserver für `dist` | `./bin/uim-studio` | `./bin/uim-studio --desktop` | `flatpak run io.github.UIMSolutions.UIMStudio` |
-| Oberfläche | Browser | Browser | eigenes Fenster | eigenes Fenster |
-| Adresse | frei wählbar | `127.0.0.1:8787` | `127.0.0.1:8788` | nur innerhalb der App |
-| Bearbeiten, Suchen, ZIP-Export | ja | ja | ja | ja |
-| Bauen, Debuggen, Messen, Analysieren | nein | ja | ja | ja |
-| Zugangsschlüssel | – | wahlweise | immer | immer |
-| Isolierung der Programme | – | Bubblewrap | Bubblewrap | Flatpak-Portal |
+|                                      | Statisch                           | Server               | Desktop                        | Flatpak                                          |
+| ------------------------------------ | ---------------------------------- | -------------------- | ------------------------------ | ------------------------------------------------ |
+| Start                                | beliebiger Webserver für `dist` | `./bin/uim-studio` | `./bin/uim-studio --desktop` | `flatpak run io.github.UIMSolutions.UIMStudio` |
+| Oberfläche                          | Browser                            | Browser              | eigenes Fenster                | eigenes Fenster                                  |
+| Adresse                              | frei wählbar                      | `127.0.0.1:8787`   | `127.0.0.1:8788`             | nur innerhalb der App                            |
+| Bearbeiten, Suchen, ZIP-Export       | ja                                 | ja                   | ja                             | ja                                               |
+| Bauen, Debuggen, Messen, Analysieren | nein                               | ja                   | ja                             | ja                                               |
+| Zugangsschlüssel                    | –                                 | wahlweise            | immer                          | immer                                            |
+| Isolierung der Programme             | –                                 | Bubblewrap           | Bubblewrap                     | Flatpak-Portal                                   |
 
 Projekte liegen im localStorage des Browsers oder Fensters. Dieser Speicher ist je Adresse und Port getrennt, daher zeigt ein anderer Port andere Projekte. Nur einen Tab gleichzeitig verwenden und Projekte vor dem Löschen von Browserdaten als ZIP oder auf dem Server sichern. Ein ZIP lässt sich noch nicht wieder einlesen.
 
@@ -67,6 +69,16 @@ Benötigt WebKitGTK 6.0 und GTK 4, unter Ubuntu das Paket `libwebkitgtk-6.0-4`. 
 - Das Fenster öffnet nur das Studio selbst, keine anderen Webseiten oder lokalen Dateien. Downloads fragen nach dem Speicherort.
 - Je Datenverzeichnis läuft nur ein Fenster.
 
+#### Projekte in Ordnern
+
+Neben den Projekten im Fenster lassen sich auch Projekte auf der Festplatte bearbeiten: oben auf den Projektnamen klicken und „Ordner öffnen …“ wählen. Der Ordner braucht `dub.json` oder `dub.sdl`.
+
+- Strg+S oder das Speichern-Symbol schreibt in den Ordner. Bis dahin bleiben Änderungen im Fenster erhalten, auch nach einem Neustart.
+- Änderungen anderer Programme erscheinen, sobald das Fenster wieder aktiv wird. Wurde dieselbe Datei auf beiden Seiten geändert, fragt das Studio vor dem Überschreiben.
+- Gebaut wird eine Kopie mit dem Stand aus dem Editor. Programme und Build-Ergebnisse landen nicht im Ordner. Pakete außerhalb des Ordners, zum Beispiel `path="../lib"`, fehlen dabei.
+- Geladen werden bis zu 240 Textdateien mit zusammen 896 KiB, D-Quellen zuerst. Versteckte Dateien und `node_modules` werden übergangen, Links und Binärdateien nicht geladen. Das Studio nennt Dateien, die fehlen.
+- `"access": {"folders": false}` schaltet die Funktion ab. Im Serverbetrieb ist sie aus. Mit `true` verlangt der Server einen Zugangsschlüssel, und der Pfad wird eingetippt.
+
 ### Flatpak
 
 Die App enthält LDC, DUB und gdb. Zum Bauen einmalig SDK und Erweiterungen installieren:
@@ -90,52 +102,64 @@ flatpak build-bundle repo uim-studio.flatpak io.github.UIMSolutions.UIMStudio --
 flatpak install --user uim-studio.flatpak
 ```
 
-Die App hat keinen Zugriff auf Netzwerk und persönliche Dateien. Daten und Konfiguration liegen unter `~/.var/app/io.github.UIMSolutions.UIMStudio` in `data/uim-studio` und `config/uim-studio/config.json`. Weitere Rechte vergibst du selbst:
+Die App hat keinen Zugriff auf Netzwerk und persönliche Dateien, außer auf Projektordner, die im Dialog gewählt werden. Daten und Konfiguration liegen unter `~/.var/app/io.github.UIMSolutions.UIMStudio` in `data/uim-studio` und `config/uim-studio/config.json`. Weitere Rechte vergibst du selbst:
 
-| Zweck | Befehl |
-| --- | --- |
-| Lokale DUB-Pakete verwenden | `flatpak override --user --filesystem=~/.dub/packages:ro io.github.UIMSolutions.UIMStudio` |
-| Ordner freigeben, zusätzlich zu `access.read` | `flatpak override --user --filesystem=~/Daten:ro io.github.UIMSolutions.UIMStudio` |
-| Netzwerk, zusätzlich zu `access.network` | `flatpak override --user --share=network io.github.UIMSolutions.UIMStudio` |
-| Auf den Debugger verzichten | `flatpak override --user --disallow=devel io.github.UIMSolutions.UIMStudio` |
-| DMD ergänzen | `flatpak install --user flathub org.freedesktop.Sdk.Extension.dmd//26.08` |
+| Zweck                                            | Befehl                                                                                       |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| Lokale DUB-Pakete verwenden                      | `flatpak override --user --filesystem=~/.dub/packages:ro io.github.UIMSolutions.UIMStudio` |
+| Ordner freigeben, zusätzlich zu `access.read` | `flatpak override --user --filesystem=~/Daten:ro io.github.UIMSolutions.UIMStudio`         |
+| Netzwerk, zusätzlich zu `access.network`      | `flatpak override --user --share=network io.github.UIMSolutions.UIMStudio`                 |
+| Auf den Debugger verzichten                      | `flatpak override --user --disallow=devel io.github.UIMSolutions.UIMStudio`                |
+| DMD ergänzen                                    | `flatpak install --user flathub org.freedesktop.Sdk.Extension.dmd//26.08`                  |
 
 ## Funktionen
 
 Projekte werden oben über den Projektnamen angelegt, Dateien im Explorer mit ihrem relativen Pfad. Die Projektsuche zeigt bis zu 100 Treffer. Die übrigen Werkzeuge erscheinen links in der Leiste, sobald die Seite vom lokalen Server kommt.
 
-| Werkzeug | Zweck |
-| --- | --- |
+| Werkzeug                       | Zweck                                                                                                                       |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
 | Kompilieren, Starten, Debuggen | Compiler und Build-Typ wählen, Argumente und Standardeingabe angeben. Haltepunkte per Klick neben die Zeilennummer setzen. |
-| Benchmarks und Profiling | Laufzeiten vergleichen, teure Funktionen und Speicheranforderungen finden |
-| Analyse | Module, Importe und Verwendungen aller Deklarationen |
-| Dokumentation | Markdown aus Ddoc-Kommentaren, als `docs/API.md` im Projekt speichern oder herunterladen |
-| Code-Snippets | Codebausteine einfügen und eigene anlegen, auch aus der Auswahl im Editor |
-| Projektvorlagen | Das aktuelle Projekt als Vorlage speichern und neue Projekte daraus anlegen |
-| Sprachen | Sprachen für das Projekt auswählen und eigene anlegen |
+| Benchmarks und Profiling       | Laufzeiten vergleichen, teure Funktionen und Speicheranforderungen finden                                                   |
+| Analyse                        | Module, Importe und Verwendungen aller Deklarationen                                                                        |
+| Dokumentation                  | Markdown aus Ddoc-Kommentaren, als `docs/API.md` im Projekt speichern oder herunterladen                                  |
+| Code-Snippets                  | Codebausteine einfügen und eigene anlegen, auch aus der Auswahl im Editor                                                  |
+| Projektvorlagen                | Das aktuelle Projekt als Vorlage speichern und neue Projekte daraus anlegen                                                 |
+| Sprachen                       | Sprachen für das Projekt auswählen und eigene anlegen                                                                     |
 
 Mitgelieferte Snippets, Vorlagen und Sprachen sind nicht änderbar. Die gewählten Sprachen und der Compiler stehen im Projekt in `uim-studio.json`.
 
 ### Tastenkürzel
 
-| Taste | Wirkung |
+| Taste                | Wirkung                                                                  |
+| -------------------- | ------------------------------------------------------------------------ |
+| F5                   | Build-Ansicht öffnen, darin übersetzen und starten                     |
+| F9                   | Block am Cursor ein- oder ausklappen                                     |
+| Umschalt+F9, Strg+F9 | Alles einklappen, alles ausklappen                                       |
+| Umschalt+F12         | Verwendungen des Namens am Cursor                                        |
+| Strg+Leertaste       | Snippets anzeigen                                                        |
+| Tab                  | Kürzel durch das Snippet ersetzen, danach zur nächsten Stelle springen |
+| Esc                  | Ausfüllen des Snippets beenden                                          |
+
+### Werte beim Debuggen
+
+Im angehaltenen Programm zeigt die Build-Ansicht die Variablen der aktuellen Funktion. „+“ neben einem Wert oder das Eingabefeld nimmt ihn in „Überwachte Werte“ auf. Diese Liste gehört zum Projekt und bleibt für spätere Sitzungen erhalten. Hat sich ein Wert seit dem letzten Halt geändert, ist er hervorgehoben.
+
+| Art | Anzeige |
 | --- | --- |
-| F5 | Build-Ansicht öffnen, darin übersetzen und starten |
-| F9 | Block am Cursor ein- oder ausklappen |
-| Umschalt+F9, Strg+F9 | Alles einklappen, alles ausklappen |
-| Umschalt+F12 | Verwendungen des Namens am Cursor |
-| Strg+Leertaste | Snippets anzeigen |
-| Tab | Kürzel durch das Snippet ersetzen, danach zur nächsten Stelle springen |
-| Esc | Ausfüllen des Snippets beenden |
+| Struct, Klasse | Felder zum Aufklappen, bei Klassen die des tatsächlichen Typs mit den Feldern der Basisklassen |
+| `JSONValue` aus `std.json`, `Json` aus vibe.d | JSON-Text, bis 4000 Zeichen |
+| Arrays, assoziative Arrays | Elemente, höchstens 50 |
+
+Überwachen lassen sich Namen, Felder und Elemente wie `bestellung.posten[0].name` oder `daten["liste"][1]`. Aufrufe und Rechnungen sind nicht möglich, damit das Überwachen das Programm nicht verändert. Die Ansicht braucht gdb ab Version 12 mit Python, sonst erscheinen die Werte im Format von gdb. DMD beschreibt Enums unvollständig, ihr Wert fehlt dann.
 
 ### Benchmarks und Profiling
 
 Ein Benchmark baut das Projekt und misst 3 bis 100 Läufe des ganzen Programms, wahlweise mit mehreren Compilern. Ein zusätzlicher erster Lauf zählt nicht mit. Gemessen wird innerhalb der Sandbox, der Start des Prozesses ist enthalten. Alle Läufe eines Compilers müssen zusammen innerhalb von `build.buildTimeout` enden. „Zum letzten Mal“ vergleicht mit der vorigen Messung bei gleichem Build-Typ und gleichen Eingaben, bis die Seite neu geladen wird. Für einzelne Funktionen gibt es das Snippet `bench`.
 
-| Profil | Zeigt | Compiler |
-| --- | --- | --- |
+| Profil   | Zeigt                                                    | Compiler |
+| -------- | -------------------------------------------------------- | -------- |
 | Laufzeit | Anteil der eigenen Zeit und Zahl der Aufrufe je Funktion | DMD, LDC |
-| Speicher | Stellen, an denen der Garbage Collector Speicher vergibt | DMD |
+| Speicher | Stellen, an denen der Garbage Collector Speicher vergibt | DMD      |
 
 Profile entstehen erst am Programmende, das innerhalb von `build.runTimeout` erreicht sein muss. Die Messung bremst das Programm, daher sind nur die Anteile aussagekräftig.
 
@@ -190,22 +214,23 @@ Ohne Schlüssel erreichen alle Programme und Benutzer dieses Rechners den Server
 
 Der Server liest `config/default.json` oder die Datei aus `STUDIO_CONFIG`. Im Desktop-Modus gilt ohne `STUDIO_CONFIG` die Konfiguration des Benutzers. Umgebungsvariablen haben Vorrang.
 
-| Einstellung | Umgebungsvariable | Standard | Werte |
-| --- | --- | --- | --- |
-| `server.port` | `STUDIO_PORT` | 8787, Desktop 8788 | Portnummer |
-| `server.tlsCertificate` | `STUDIO_TLS_CERTIFICATE` | leer | Pfad, nur zusammen mit `server.tlsKey` |
-| `server.tlsKey` | `STUDIO_TLS_KEY` | leer | Pfad |
-| `server.token` | `STUDIO_TOKEN` | leer | `auto` oder eigener Schlüssel |
-| `access.network` | `STUDIO_ACCESS_NETWORK` | `false` | `true`, `false` |
-| `access.read` | `STUDIO_ACCESS_READ` | leer | Ordner, mit Doppelpunkt getrennt |
-| `access.write` | `STUDIO_ACCESS_WRITE` | leer | Ordner, mit Doppelpunkt getrennt |
-| `storage.type` | `STUDIO_STORAGE` | `filesystem` | `filesystem`, `memory` |
-| `storage.path` | `STUDIO_STORAGE_PATH` | `data` | Ordner |
-| `build.sandbox` | `STUDIO_SANDBOX` | `required` | `required`, `off` |
-| `build.mounts` | `STUDIO_BUILD_MOUNTS` | leer | Ordner, mit Doppelpunkt getrennt |
-| `build.buildTimeout` | `STUDIO_BUILD_TIMEOUT` | 120 | 1 bis 3600 Sekunden |
-| `build.runTimeout` | `STUDIO_RUN_TIMEOUT` | 10 | 1 bis 3600 Sekunden |
-| `logging.level` | `STUDIO_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| Einstellung               | Umgebungsvariable          | Standard           | Werte                                    |
+| ------------------------- | -------------------------- | ------------------ | ---------------------------------------- |
+| `server.port`           | `STUDIO_PORT`            | 8787, Desktop 8788 | Portnummer                               |
+| `server.tlsCertificate` | `STUDIO_TLS_CERTIFICATE` | leer               | Pfad, nur zusammen mit `server.tlsKey` |
+| `server.tlsKey`         | `STUDIO_TLS_KEY`         | leer               | Pfad                                     |
+| `server.token`          | `STUDIO_TOKEN`           | leer               | `auto` oder eigener Schlüssel         |
+| `access.network`        | `STUDIO_ACCESS_NETWORK`  | `false`          | `true`, `false`                      |
+| `access.read`           | `STUDIO_ACCESS_READ`     | leer               | Ordner, mit Doppelpunkt getrennt         |
+| `access.write`          | `STUDIO_ACCESS_WRITE`    | leer               | Ordner, mit Doppelpunkt getrennt         |
+| `access.folders`        | `STUDIO_ACCESS_FOLDERS`  | `false`, Desktop `true` | `true`, `false`                 |
+| `storage.type`          | `STUDIO_STORAGE`         | `filesystem`     | `filesystem`, `memory`               |
+| `storage.path`          | `STUDIO_STORAGE_PATH`    | `data`           | Ordner                                   |
+| `build.sandbox`         | `STUDIO_SANDBOX`         | `required`       | `required`, `off`                    |
+| `build.mounts`          | `STUDIO_BUILD_MOUNTS`    | leer               | Ordner, mit Doppelpunkt getrennt         |
+| `build.buildTimeout`    | `STUDIO_BUILD_TIMEOUT`   | 120                | 1 bis 3600 Sekunden                      |
+| `build.runTimeout`      | `STUDIO_RUN_TIMEOUT`     | 10                 | 1 bis 3600 Sekunden                      |
+| `logging.level`         | `STUDIO_LOG_LEVEL`       | `info`           | `debug`, `info`, `warn`, `error` |
 
 ### Compiler
 
@@ -228,80 +253,87 @@ Alle Pfade beginnen mit `/api/v1`. Jeder Aufruf benötigt den Header `X-UIM-Stud
 curl -H 'X-UIM-Studio: 1' http://127.0.0.1:8787/api/v1/compilers
 ```
 
-| Aufruf | Ergebnis |
-| --- | --- |
-| `GET /snapshots/` | Namen der Sicherungen |
-| `GET /snapshots/{name}` | Projektdateien |
-| `POST /snapshots/{name}` | 201 angelegt, 409 Name belegt |
-| `GET, POST /languages` | Liste der Sprachen, neue Sprache |
-| `PUT, DELETE /languages/{id}` | Sprache ändern, löschen |
-| `GET, POST /snippets` | Liste der Snippets, neues Snippet |
-| `PUT, DELETE /snippets/{id}` | Snippet ändern, löschen |
-| `GET, POST /templates` | Liste der Vorlagen ohne Dateien, neue Vorlage |
-| `GET, PUT, DELETE /templates/{id}` | Vorlage mit Dateien lesen, ändern, löschen |
-| `POST /templates/{id}/projects` | Dateien eines neuen Projekts für den Namen in `name` |
-| `POST /recipes` | Umgewandelte Paketbeschreibung, 409 bei gleichem Format |
-| `GET /compilers` | Compiler mit Verfügbarkeit und Version |
-| `GET /sandbox` | Art der Isolierung und Freigaben |
-| `POST /builds` | Ergebnis von Build und Programm mit Diagnosen |
-| `POST /benchmarks` | Messwerte in Mikrosekunden je Compiler |
-| `POST /profiles` | Teuerste Funktionen, 400 wenn der Compiler kein Profil liefert |
-| `POST /debug` | 201 Sitzung gestartet, 422 Build fehlgeschlagen |
-| `POST /debug/{session}/{command}` | Neuer Zustand der Sitzung nach `next`, `step`, `finish`, `continue`, `pause` oder `stop` |
-| `POST /analysis` | Module, Deklarationen und Probleme |
-| `POST /documentation` | Dokumentation als Markdown |
+| Aufruf                               | Ergebnis                                                                                             |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `GET /snapshots/`                  | Namen der Sicherungen                                                                                |
+| `GET /snapshots/{name}`            | Projektdateien                                                                                       |
+| `POST /snapshots/{name}`           | 201 angelegt, 409 Name belegt                                                                        |
+| `POST /folders/read`              | Projekt aus dem Ordner in `path`: `name`, `files`, `versions` und nicht geladene Dateien in `skipped` |
+| `POST /folders/write`             | Neue `versions`, 409 wenn eine Datei inzwischen geändert wurde |
+| `GET, POST /languages`             | Liste der Sprachen, neue Sprache                                                                     |
+| `PUT, DELETE /languages/{id}`      | Sprache ändern, löschen                                                                            |
+| `GET, POST /snippets`              | Liste der Snippets, neues Snippet                                                                    |
+| `PUT, DELETE /snippets/{id}`       | Snippet ändern, löschen                                                                            |
+| `GET, POST /templates`             | Liste der Vorlagen ohne Dateien, neue Vorlage                                                        |
+| `GET, PUT, DELETE /templates/{id}` | Vorlage mit Dateien lesen, ändern, löschen                                                         |
+| `POST /templates/{id}/projects`    | Dateien eines neuen Projekts für den Namen in `name`                                              |
+| `POST /recipes`                    | Umgewandelte Paketbeschreibung, 409 bei gleichem Format                                              |
+| `GET /compilers`                   | Compiler mit Verfügbarkeit und Version                                                              |
+| `GET /sandbox`                     | Art der Isolierung und Freigaben                                                                     |
+| `POST /builds`                     | Ergebnis von Build und Programm mit Diagnosen                                                        |
+| `POST /benchmarks`                 | Messwerte in Mikrosekunden je Compiler                                                               |
+| `POST /profiles`                   | Teuerste Funktionen, 400 wenn der Compiler kein Profil liefert                                       |
+| `POST /debug`                      | 201 Sitzung gestartet, 422 Build fehlgeschlagen                                                      |
+| `POST /debug/{session}/{command}`  | Neuer Zustand der Sitzung nach `next`, `step`, `finish`, `continue`, `pause`, `inspect` oder `stop` |
+| `PUT /debug/{session}/watches`   | Zustand der Sitzung mit den neuen überwachten Werten aus `watches` |
+| `POST /analysis`                   | Module, Deklarationen und Probleme                                                                   |
+| `POST /documentation`              | Dokumentation als Markdown                                                                           |
 
-| Status | Bedeutung |
-| --- | --- |
-| 201 | Angelegt |
-| 400 | Ungültige Angaben |
-| 401 | Zugangsschlüssel fehlt oder ist falsch |
-| 403 | Header `X-UIM-Studio` fehlt, falscher Host oder fremde Herkunft |
-| 404 | Unbekannter Name |
-| 409 | Name, Kennung oder Dateiendung belegt, oder Eintrag ist mitgeliefert |
-| 415 | Inhalt ist kein JSON |
-| 503 | Compiler oder Sandbox fehlt, oder ein anderer Vorgang läuft |
+| Status | Bedeutung                                                            |
+| ------ | -------------------------------------------------------------------- |
+| 201    | Angelegt                                                             |
+| 400    | Ungültige Angaben                                                   |
+| 401    | Zugangsschlüssel fehlt oder ist falsch                              |
+| 403    | Header `X-UIM-Studio` fehlt, falscher Host oder fremde Herkunft    |
+| 404    | Unbekannter Name                                                     |
+| 409    | Name, Kennung oder Dateiendung belegt, oder Eintrag ist mitgeliefert |
+| 415    | Inhalt ist kein JSON                                                 |
+| 503    | Compiler oder Sandbox fehlt, oder ein anderer Vorgang läuft         |
 
 ### Daten
 
-| Objekt | Felder |
-| --- | --- |
-| Sicherung | Relative Pfade mit ihren Textinhalten |
-| Sprache | `id`, `name`, `extensions`, `editorMode`, `fileTemplate` |
-| Snippet | `id`, `name`, `language`, `prefix`, `text`. Ohne `language` gilt es für alle Sprachen. |
-| Vorlage | `id`, `name`, `description`, `files` |
-| Projekt | `name`, `files` |
+| Objekt    | Felder                                                                                              |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| Sicherung | Relative Pfade mit ihren Textinhalten                                                               |
+| Sprache   | `id`, `name`, `extensions`, `editorMode`, `fileTemplate`                                  |
+| Snippet   | `id`, `name`, `language`, `prefix`, `text`. Ohne `language` gilt es für alle Sprachen. |
+| Vorlage   | `id`, `name`, `description`, `files`                                                        |
+| Projekt   | `name`, `files`                                                                                 |
 
-Projekte und Sicherungen haben höchstens 256 Dateien und 1 MiB einschließlich JSON. `source/app.d` und `dub.json` oder `dub.sdl` sind erforderlich. Auch unfertige Dateien können gesichert werden.
+Projekte und Sicherungen haben höchstens 256 Dateien und 1 MiB einschließlich JSON. `dub.json` oder `dub.sdl` ist erforderlich. Auch unfertige Dateien können gesichert werden.
+
+`folders/write` erwartet `path` und `changes`. Jede Änderung hat `file`, `content` und die `version`, auf der sie beruht. Ohne `content` wird die Datei gelöscht. `"force": true` überschreibt fremde Änderungen.
 
 Builds, Benchmarks, Profile, Debugger, Analyse, Dokumentation und `recipes` erwarten ein Projekt. Weitere Felder:
 
-| Feld | Aufruf | Bedeutung |
-| --- | --- | --- |
-| `compiler` | builds, profiles, debug | Kennung aus `/compilers` |
-| `action` | builds | `compile`, `run` oder `test` |
-| `compilers` | benchmarks | Liste von Kennungen |
-| `runs` | benchmarks | 3 bis 100 Läufe, ohne Angabe 10 |
-| `kind` | profiles | `time` oder `memory` |
-| `mode` | builds, benchmarks | `debug` oder `release` |
-| `arguments` | builds, benchmarks, profiles, debug | Liste von Programmargumenten |
-| `input` | builds, benchmarks, profiles, debug | Standardeingabe, höchstens 64 KiB |
-| `access` | builds, benchmarks, profiles, debug | `true` verwendet die Freigaben |
-| `breakpoints` | debug | Liste wie `source/app.d:12` |
-| `format` | recipes | Zielformat `json` oder `sdl` |
+| Feld            | Aufruf                              | Bedeutung                          |
+| --------------- | ----------------------------------- | ---------------------------------- |
+| `compiler`    | builds, profiles, debug             | Kennung aus `/compilers`         |
+| `action`      | builds                              | `compile`, `run` oder `test` |
+| `compilers`   | benchmarks                          | Liste von Kennungen                |
+| `runs`        | benchmarks                          | 3 bis 100 Läufe, ohne Angabe 10   |
+| `kind`        | profiles                            | `time` oder `memory`           |
+| `mode`        | builds, benchmarks                  | `debug` oder `release`         |
+| `arguments`   | builds, benchmarks, profiles, debug | Liste von Programmargumenten       |
+| `input`       | builds, benchmarks, profiles, debug | Standardeingabe, höchstens 64 KiB |
+| `access`      | builds, benchmarks, profiles, debug | `true` verwendet die Freigaben   |
+| `breakpoints` | debug                               | Liste wie `source/app.d:12`      |
+| `watches`     | debug                               | Liste wie `item.data["list"][1]`, höchstens 50 |
+| `format`      | recipes                             | Zielformat `json` oder `sdl`   |
 
 ## Entwicklung
 
 ### Verzeichnisse
 
-| Pfad | Inhalt |
-| --- | --- |
-| `source` | Server und Desktop-Fenster in D |
-| `views` | Diet-Vorlagen der HTML-Fragmente |
-| `dist` | Oberfläche im Browser mit Bibliotheken |
-| `config` | Standardkonfiguration |
-| `packaging/flatpak` | Manifest und Metadaten der Flatpak-App |
-| `tests` | Tests der Oberfläche und der API |
+| Pfad                  | Inhalt                                  |
+| --------------------- | --------------------------------------- |
+| `source`            | Server und Desktop-Fenster in D         |
+| `views`             | Diet-Vorlagen der HTML-Fragmente        |
+| `views/gdb`          | Skript, das im Debugger D-Werte liest  |
+| `dist`              | Oberfläche im Browser mit Bibliotheken |
+| `config`            | Standardkonfiguration                   |
+| `packaging/flatpak` | Manifest und Metadaten der Flatpak-App  |
+| `tests`             | Tests der Oberfläche und der API       |
 
 ### Tests
 
@@ -333,14 +365,14 @@ Nach Änderungen an `dub.selections.json` in `packaging/flatpak` die Quellenlist
 
 Hexagonale Architektur unter `source/uim/studio`: Die Fachregeln kennen weder Webserver noch Dateisystem oder Compiler.
 
-| Schicht | Aufgabe |
-| --- | --- |
-| `presentation` | JSON-Schnittstelle (`rest`), HTML-Fragmente für htmx (`web`), Zugangsprüfung (`http`), Fenster (`desktop`) |
-| `application` | Anwendungsfälle |
-| `domain` | Regeln ohne Ein- und Ausgabe |
-| `ports` | Schnittstellen nach außen |
-| `persistence`, `infrastructure` | Implementierungen der Ports für Dateien, Compiler, Debugger und Parser |
-| `container.d` | Verbindet Anwendungsfälle und Implementierungen |
+| Schicht                             | Aufgabe                                                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `presentation`                    | JSON-Schnittstelle (`rest`), HTML-Fragmente für htmx (`web`), Zugangsprüfung (`http`), Fenster (`desktop`) |
+| `application`                     | Anwendungsfälle                                                                                                     |
+| `domain`                          | Regeln ohne Ein- und Ausgabe                                                                                         |
+| `ports`                           | Schnittstellen nach außen                                                                                           |
+| `persistence`, `infrastructure` | Implementierungen der Ports für Dateien, Compiler, Debugger und Parser                                              |
+| `container.d`                     | Verbindet Anwendungsfälle und Implementierungen                                                                     |
 
 Ausführlich beschrieben in:
 

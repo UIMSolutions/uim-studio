@@ -20,6 +20,9 @@ extern (C) @system:
     void function(void*, const char*) gtk_file_dialog_set_initial_name;
     void function(void*, void*, void*, void*, void*) gtk_file_dialog_save;
     void* function(void*, void*, void**) gtk_file_dialog_save_finish;
+    void function(void*, const char*) gtk_file_dialog_set_title;
+    void function(void*, void*, void*, void*, void*) gtk_file_dialog_select_folder;
+    void* function(void*, void*, void**) gtk_file_dialog_select_folder_finish;
     char* function(void*) g_file_get_path;
     void function(const char*) g_set_prgname;
     void* function(void*, int) g_main_loop_new;
@@ -34,6 +37,10 @@ extern (C) @system:
     size_t function() webkit_web_view_get_type;
     void function(void*, const char*) webkit_web_view_load_uri;
     void function(void*, const char*) webkit_web_view_load_plain_text;
+    void* function(void*) webkit_web_view_get_user_content_manager;
+    int function(void*, const char*, const char*) webkit_user_content_manager_register_script_message_handler;
+    void function(void*, const char*, ptrdiff_t, const char*, const char*, void*, void*, void*)
+        webkit_web_view_evaluate_javascript;
     void* function(const char*, const char*) webkit_network_session_new;
     void function(void*, int, void*) webkit_network_session_set_proxy_settings;
     void* function(void*) webkit_navigation_policy_decision_get_navigation_action;
@@ -92,6 +99,9 @@ void showWebView(WebViewContent content) {
     auto view = lib.g_object_new(lib.webkit_web_view_get_type(), "network-session", session, null);
     connect(view, "decide-policy", &onNavigation);
     connect(view, "permission-request", &onPermission);
+    auto scripts = lib.webkit_web_view_get_user_content_manager(view);
+    lib.g_signal_connect_data(scripts, "script-message-received::chooseFolder", cast(void*) &onChooseFolder, view, null, 0);
+    lib.webkit_user_content_manager_register_script_message_handler(scripts, "chooseFolder", null);
     if (content.address.length) lib.webkit_web_view_load_uri(view, content.address.toStringz);
     else lib.webkit_web_view_load_plain_text(view, content.message.toStringz);
 
@@ -172,7 +182,40 @@ private extern (C) void onFileChosen(void* dialog, void* result, void* download)
     } catch (Exception) {}
 }
 
+/// The page asks for a directory. In Flatpak, this dialog gives access to the chosen one only.
+private extern (C) void onChooseFolder(void*, void*, void* view) nothrow {
+    try {
+        auto dialog = lib.gtk_file_dialog_new();
+        lib.gtk_file_dialog_set_title(dialog, "Projektordner öffnen");
+        lib.gtk_file_dialog_select_folder(dialog, window, null, &onFolderChosen, lib.g_object_ref(view));
+        lib.g_object_unref(dialog);
+    } catch (Exception) {}
+}
+
+private extern (C) void onFolderChosen(void* dialog, void* result, void* view) nothrow {
+    try {
+        scope(exit) lib.g_object_unref(view);
+        auto file = lib.gtk_file_dialog_select_folder_finish(dialog, result, null);
+        if (file is null) return; // Cancelled
+        scope(exit) lib.g_object_unref(file);
+        auto path = lib.g_file_get_path(file);
+        if (path is null) return;
+        scope(exit) lib.g_free(path);
+        const script = folderScript(path.fromStringz.idup);
+        lib.webkit_web_view_evaluate_javascript(view, script.toStringz, script.length, null, null, null, null, null);
+    } catch (Exception) {}
+}
+
+private string folderScript(string path) {
+    import std.json : JSONValue;
+    return "document.dispatchEvent(new CustomEvent('folderchosen', {detail: " ~ JSONValue(path).toString ~ "}))";
+}
+
 unittest {
+    import std.algorithm : canFind;
+    assert(folderScript(`/a"b\c`).canFind(`{detail: "\/a\"b\\c"}`));
+
+
     enum origin = "http://127.0.0.1:8788";
     foreach (good; [origin ~ "/", origin ~ "/?token=x", "blob:" ~ origin ~ "/1-2", "about:blank"])
         assert(isAllowed(good, origin));

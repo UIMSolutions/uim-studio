@@ -344,6 +344,120 @@ def test_access(work, compiler):
     assert subprocess.run([program], cwd=work, env=env, stderr=subprocess.DEVNULL, timeout=10).returncode == 64
 
 
+FOLDERS = 'studio-folders-secret'
+
+
+def test_folders(work):
+    """Projects in directories of the computer."""
+    request(503, 'POST', '/api/v1/folders/read', {'path': str(work)})
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        other = probe.getsockname()[1]
+    folder = work / 'My Project'
+    (folder / 'source').mkdir(parents=True)
+    (folder / 'dub.sdl').write_text('name "demo"\n')
+    (folder / 'source/lib.d').write_text('module lib;\n')
+    (folder / 'image.png').write_bytes(b'\x89PNG\0')
+    (folder / 'secret').symlink_to('/etc/passwd')
+    server = subprocess.Popen([program], cwd=work, env={**os.environ, 'STUDIO_PORT': str(other),
+                                                        'STUDIO_TOKEN': FOLDERS, 'STUDIO_ACCESS_FOLDERS': 'true'})
+
+    def call(status, action, extra=None, **body):
+        return request(status, 'POST', '/api/v1/folders/' + action, body, port=other,
+                       extra={'Authorization': 'Bearer ' + FOLDERS} if extra is None else extra)
+
+    try:
+        for attempt in range(60):
+            try:
+                call(401, 'read', extra={}, path=str(folder))
+                break
+            except ConnectionRefusedError:
+                time.sleep(.1)
+        read = call(200, 'read', path=str(folder))
+        assert read['name'] == 'my-project' and sorted(read['files']) == ['dub.sdl', 'source/lib.d'], read
+        assert read['skipped'] == ['image.png', 'secret'], read
+        call(400, 'read', path='relative')
+        call(400, 'read', path=str(folder / 'source'))
+        call(404, 'read', path=str(folder / 'missing'))
+        change = {'file': 'source/lib.d', 'content': 'module lib; int a;\n', 'version': read['versions']['source/lib.d']}
+        versions = call(200, 'write', path=str(folder), changes=[change])['versions']
+        assert (folder / 'source/lib.d').read_text() == change['content']
+        assert versions == {'source/lib.d': call(200, 'read', path=str(folder))['versions']['source/lib.d']}
+        (folder / 'source/lib.d').write_text('// other\n')
+        change['content'] = '// mine\n'
+        assert 'source/lib.d' in call(409, 'write', path=str(folder), changes=[change])['error']
+        assert (folder / 'source/lib.d').read_text() == '// other\n'
+        call(200, 'write', path=str(folder), changes=[change], force=True)
+        assert (folder / 'source/lib.d').read_text() == '// mine\n'
+        for file in ('../x', '/tmp/x', '.git/config', 'secret'):
+            call(400, 'write', path=str(folder), changes=[{'file': file, 'content': 'x'}], force=True)
+        # A change without content removes the file
+        versions = call(200, 'read', path=str(folder))['versions']
+        call(200, 'write', path=str(folder), changes=[{'file': 'source/lib.d', 'version': versions['source/lib.d']}])
+        assert not (folder / 'source/lib.d').exists()
+        assert 'data-folders' in request(200, 'GET', '/', extra={'Authorization': 'Bearer ' + FOLDERS}, port=other)
+    finally:
+        server.terminate()
+        server.wait(timeout=5)
+
+
+VALUES = """module app;
+import std.json, std.stdio;
+struct Point { int x; string label; }
+class Item { int id = 7; }
+class Order : Item { Point where; Point[] points; int[string] stock; Order parent; JSONValue data; }
+void show(Item item)
+{
+    int count = 1;
+    count++;
+    (cast(Order) item).where.x = 5;
+    writeln(count, item.id);
+}
+void main()
+{
+    auto order = new Order;
+    order.where = Point(1, "Grüße");
+    order.points = [Point(2, "b")];
+    order.stock = ["x": 3];
+    order.parent = order;
+    order.data = parseJSON(`{"name":"Fünk","list":[1,2.5,true,null]}`);
+    show(order);
+}
+"""
+
+
+def test_values(compiler):
+    """Fields of structs and classes, JSON and watched values."""
+    watches = ['count', 'item.where', 'item.data["list"][1]', 'item.stock["x"]', 'missing']
+    state = request(201, 'POST', '/api/v1/debug', project(compiler=compiler, files={'source/app.d': VALUES},
+                                                          breakpoints=['source/app.d:9'], watches=watches))
+    path = f'/api/v1/debug/{state["session"]}/'
+    [item] = [item for item in state['variables'] if item['name'] == 'item']
+    fields = {field['name']: field for field in item['fields']}
+    # The variable has the type of the base class
+    assert item['value'] == 'app.Order' and fields['id']['value'] == '7', item
+    assert fields['where']['fields'] == [{'name': 'x', 'value': '1'}, {'name': 'label', 'value': '"Grüße"'}], item
+    assert fields['points']['fields'][0]['fields'][0] == {'name': 'x', 'value': '2'}, item
+    assert fields['stock']['value'] == '["x": 3]' and 'fields' not in fields['parent'], item
+    assert json.loads(fields['data']['value']) == {'name': 'Fünk', 'list': [1, 2.5, True, None]}, item
+    found = {item['name']: item for item in state['watches']}
+    assert list(found) == watches and found['count']['value'] == '1' and found['missing']['isMissing'], found
+    assert found['item.data["list"][1]']['value'] == '2.5' and found['item.stock["x"]']['value'] == '3', found
+    assert not any(item['isChanged'] for item in state['watches']), found
+    found = {item['name']: item for item in request(200, 'POST', path + 'next')['watches']}
+    assert found['count']['value'] == '2' and found['count']['isChanged'] and not found['item.where']['isChanged'], found
+    found = {item['name']: item for item in request(200, 'POST', path + 'next')['watches']}
+    assert found['item.where']['isChanged'] and not found['count']['isChanged'], found
+    state = request(200, 'PUT', path + 'watches', {'watches': ['item.id']})
+    assert [(item['name'], item['value']) for item in state['watches']] == [('item.id', '7')], state
+    for bad in ('count = 3', 'show(item)', 'a\n-gdb-exit', '$_exit'):
+        request(400, 'PUT', path + 'watches', {'watches': [bad]})
+    page = request(200, 'POST', '/ui/debug/watch', {'session': state['session'], 'watches': 'item.where'}, form=True)
+    assert 'data-unwatch="item.where"' in page and 'data-watch="item.where.label"' in page, page
+    assert request(200, 'POST', path + 'inspect')['frames'][0]['line'] == 11
+    request(200, 'POST', path + 'stop')
+
+
 def test_compiler(compiler):
     def build(action, **changes):
         return request(200, 'POST', '/api/v1/builds', project(compiler=compiler, action=action, **changes))
@@ -352,6 +466,7 @@ def test_compiler(compiler):
     assert result['program']['exitCode'] == 0, result
     assert result['program']['output'] == 'Hallo Welt\n["a b", "$(id)"]\n9\n', result
     test_performance(compiler)
+    test_values(compiler)
 
     # Every template works, and so does a recipe in SDLang
     for template in ('console', 'layered'):
@@ -462,6 +577,7 @@ with tempfile.TemporaryDirectory() as work:
             test_compiler(name)
             print('ok', name, available[name]['details'])
         test_access(Path(work), wanted[0])
+        test_folders(Path(work))
         # The server has to stop although a program is being debugged
         request(201, 'POST', '/api/v1/debug', project(compiler=wanted[0], input='x'))
         assert server.poll() is None

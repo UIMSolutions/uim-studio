@@ -3,6 +3,7 @@ module uim.studio.container;
 import std.path : buildPath;
 import uim.studio.application.usecases.analyzeproject;
 import uim.studio.application.usecases.buildproject;
+import uim.studio.application.usecases.managefolders;
 import uim.studio.application.usecases.managelanguages;
 import uim.studio.application.usecases.managesnapshots;
 import uim.studio.application.usecases.managesnippets;
@@ -13,6 +14,7 @@ import uim.studio.infrastructure.clients.gdbdebugger;
 import uim.studio.infrastructure.clients.processtoolchain;
 import uim.studio.infrastructure.clients.sandbox;
 import uim.studio.infrastructure.configuration.settings;
+import uim.studio.persistence.repositories.diskfolders;
 import uim.studio.persistence.repositories.fileitems;
 import uim.studio.persistence.repositories.filesnapshots;
 import uim.studio.persistence.repositories.memory;
@@ -23,6 +25,7 @@ import uim.studio.ports.repositories.snapshots;
 final class Container {
     Settings settings;
     Workspaces workspaces;
+    ManageFolders folders;
     ManageLanguages languages;
     ManageSnippets snippets;
     ManageTemplates templates;
@@ -36,6 +39,7 @@ final class Container {
         const isMemory = settings.storage == StorageKind.memory;
         workspaces = new Workspaces(isMemory ? cast(SnapshotStore) new MemorySnapshots
             : new FileSnapshots(buildPath(settings.storagePath, "snapshots")));
+        folders = new ManageFolders(new DiskFolders, settings.folders);
         languages = new ManageLanguages(isMemory ? cast(LanguageStore) new MemoryLanguages
             : new FileLanguages(buildPath(settings.storagePath, "languages")));
         snippets = new ManageSnippets(isMemory ? cast(SnippetStore) new MemorySnippets

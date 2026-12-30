@@ -33,7 +33,7 @@ struct Project {
     static Project parse(string name, string data) {
         enforce!ValidationException(validName(name), "Ungültiger Projektname.");
         enforce!ValidationException(validFiles(data),
-            "Ungültige Projektdateien. Erlaubt sind 256 Dateien und 1 MiB mit dub.json oder dub.sdl und source/app.d.");
+            "Ungültige Projektdateien. Erlaubt sind 256 Dateien und 1 MiB mit dub.json oder dub.sdl.");
         Project result;
         result.name = name;
         foreach (path, file; parseJSON(data, 3).object) result.files[path] = file.str;

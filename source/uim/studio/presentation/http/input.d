@@ -52,6 +52,7 @@ DebugCommand parseCommand(string text) {
         case "continue": return DebugCommand.continue_;
         case "pause": return DebugCommand.pause;
         case "stop": return DebugCommand.stop;
+        case "inspect": return DebugCommand.inspect;
         default: throw new NotFoundException("Unbekannter Debug-Befehl.");
     }
 }

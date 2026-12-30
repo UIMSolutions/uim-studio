@@ -18,7 +18,8 @@
     "access": {
         "network": false,
         "read": "",
-        "write": ""
+        "write": "",
+        "folders": false
     },
     "logging": {
         "level": "info"

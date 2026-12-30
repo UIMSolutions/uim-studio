@@ -152,11 +152,11 @@ Jeder Dienst hat zwei gleichwertige Schnittstellen auf dieselben Anwendungsfäll
 
 | Dienst | JSON unter `/api/v1` | HTML unter `/ui` |
 | --- | --- | --- |
-| SV1 | `/snapshots/`, `/snapshots/{name}` | – |
+| SV1 | `/snapshots/`, `/snapshots/{name}`, `/folders/read`, `/folders/write` | – |
 | SV2 | `/languages`, `/snippets`, `/templates` | `/languages`, `/snippets`, `/templates` |
 | SV3 | `/builds`, `/recipes` | `/build`, `/build/{action}` |
 | SV4 | `/benchmarks`, `/profiles` | `/performance/benchmark`, `/performance/profile/{kind}` |
-| SV5 | `/debug`, `/debug/{session}/{command}` | `/debug/start`, `/debug/{command}` |
+| SV5 | `/debug`, `/debug/{session}/{command}`, `/debug/{session}/watches` | `/debug/start`, `/debug/watch`, `/debug/{command}` |
 | SV6 | `/analysis` | `/analysis` |
 | SV7 | `/documentation` | `/documentation` |
 | SV8 | `/compilers`, `/sandbox` | Teil von `/build` und `/performance` |
@@ -167,11 +167,11 @@ Nur die JSON-Schnittstelle trägt eine Version und ist für andere Programme ged
 
 | Dienst | Funktionen | Anwendungsfall im Code |
 | --- | --- | --- |
-| SV1 | sichern, laden, auflisten | `Workspaces` |
+| SV1 | sichern, laden, auflisten, Projektordner lesen und ändern | `Workspaces`, `ManageFolders` |
 | SV2 | auflisten, anlegen, ändern, löschen, Projekt aus Vorlage erzeugen | `ManageLanguages`, `ManageSnippets`, `ManageTemplates` |
 | SV3 | übersetzen, starten, testen, umwandeln | `BuildProject` |
 | SV4 | Läufe messen, Laufzeit- und Speicherprofil erstellen | `MeasureProject` |
-| SV5 | starten, steuern, beenden | `BuildProject` mit dem Port `Debugger` |
+| SV5 | starten, steuern, Werte überwachen, beenden | `BuildProject` mit dem Port `Debugger` |
 | SV6 | Module, Deklarationen und Verwendungen bestimmen | `AnalyzeProject` |
 | SV7 | Markdown erzeugen | `AnalyzeProject` und `markdownrenderer` |
 | SV8 | Compiler prüfen, Schutz beschreiben | `BuildProject`, `Sandbox` |
@@ -187,6 +187,7 @@ Felder, Wertebereiche und Statuscodes aller Aufrufe stehen in der [API-Beschreib
 | Höchstens 256 Dateien und 1 MiB je Projekt | SV1 bis SV7 |
 | Pfade sind relativ, höchstens 120 Zeichen lang und ohne `..` | SV1 bis SV7 |
 | Vorhandene Sicherungen werden nie überschrieben | SV1 |
+| Projektordner nur mit `access.folders`, fremde Änderungen werden nur auf Wunsch überschrieben | SV1 |
 | Mitgelieferte Einträge sind nicht änderbar | SV2 |
 | Höchstens 100 Sprachen, 500 Snippets und 100 Vorlagen einschließlich der mitgelieferten | SV2 |
 | Ein Vorgang gleichzeitig, weitere erhalten 503 | SV3, SV4, SV5 |

@@ -177,6 +177,32 @@ if ('server' in document.documentElement.dataset) {
     marked = {doc: cm.getDoc(), line: cm.addLineClass(line, 'background', 'debug-line')};
   }
 
+  // Watched values belong to the project, but not to its files
+  function watch(paths) {
+    p.watches = paths;
+    save();
+    return htmx.ajax('POST', '/ui/debug/watch', {target: id('build-result'), swap: 'innerHTML', values: {session}});
+  }
+  tool.addEventListener('submit', event => {
+    if (event.target.id !== 'watch-form') return;
+    event.preventDefault();
+    const path = event.target.elements.path.value.trim();
+    if (!path) return;
+    // The server refuses invalid paths, which must not remain in the list
+    const previous = p.watches ?? [], project = p;
+    if (previous.includes(path)) { event.target.reset(); return; }
+    watch([...previous, path]).then(() => {
+      if (!message.firstChild) return;
+      project.watches = previous;
+      save();
+    });
+  });
+  // Every step replaces the view, but what the user has opened stays open
+  const opened = new Map();
+  tool.addEventListener('toggle', event => {
+    if (event.target.dataset.path) opened.set(event.target.dataset.path, event.target.open);
+  }, true);
+
   // Results of the last benchmark for each task, by compiler
   const medians = new Map();
   let task = '';
@@ -185,6 +211,7 @@ if ('server' in document.documentElement.dataset) {
   document.body.addEventListener('htmx:configRequest', event => {
     const {path, headers, parameters} = event.detail;
     headers['X-UIM-Studio'] = '1';
+    if (/^\/ui\/debug\//.test(path)) parameters.watches = (p.watches ?? []).join('\n');
     if (/^\/ui\/debug\/(?!start)/.test(path)) return;
     flush();
     parameters.project = db.name;
@@ -222,17 +249,23 @@ if ('server' in document.documentElement.dataset) {
       medians.set(task, {...medians.get(task), ...Object.fromEntries(values)});
     }
     const state = id('debug-state');
+    for (const item of state?.querySelectorAll('details') ?? [])
+      if (opened.has(item.dataset.path)) item.open = opened.get(item.dataset.path);
     session = state && state.dataset.status !== 'finished' ? state.querySelector('[name=session]').value : '';
     mark(state?.querySelector('[data-current=true]'));
   });
 
   // Links to the code and actions of the views
   tool.addEventListener('click', event => {
-    const target = event.target.closest('[data-file],[data-comment],[data-document],[data-insert],[data-selection],[data-template],[data-recipe]');
+    const target = event.target.closest('[data-watch],[data-unwatch],[data-file],[data-comment],[data-document],[data-insert],[data-selection],[data-template],[data-recipe]');
     if (!target) return;
     event.preventDefault();
     const {file, line, comment, document: action, insert, selection, template: chosen, recipe: format} = target.dataset;
-    if (insert) {
+    if (target.dataset.watch) {
+      watch([...new Set([...p.watches ?? [], target.dataset.watch])]);
+    } else if (target.dataset.unwatch) {
+      watch((p.watches ?? []).filter(path => path !== target.dataset.unwatch));
+    } else if (insert) {
       const snippet = snippets.find(item => item.id === insert);
       if (snippet) insertSnippet(snippet.text);
     } else if (selection) {
