@@ -1,9 +1,10 @@
 module uim.studio.application.dtos.project;
 
-import std.algorithm : canFind, endsWith, startsWith;
+import std.algorithm : canFind, endsWith;
 import std.exception : enforce;
 import std.json;
 import uim.studio.domain.exceptions.errors;
+import uim.studio.domain.types.recipe;
 import uim.studio.domain.types.workspace;
 
 /// Project settings that travel with the files, for example in ZIP archives and snapshots.
@@ -12,15 +13,12 @@ enum projectFile = "uim-studio.json";
 bool validFiles(string data) {
     if (data.length > maxBytes) return false;
     try {
-        auto files = parseJSON(data, 3).object;
-        if (files.length > 256 || !("dub.json" in files) || !("source/app.d" in files))
-            return false;
-        foreach (path, file; files) {
-            if (!validPath(path) || file.type != JSONType.string) return false;
-            foreach (other; files.byKey)
-                if (other.startsWith(path ~ "/")) return false;
+        string[string] files;
+        foreach (path, file; parseJSON(data, 3).object) {
+            if (file.type != JSONType.string) return false;
+            files[path] = file.str;
         }
-        return true;
+        return validFileSet(files);
     } catch (JSONException e) { return false; }
 }
 
@@ -35,7 +33,7 @@ struct Project {
     static Project parse(string name, string data) {
         enforce!ValidationException(validName(name), "Ungültiger Projektname.");
         enforce!ValidationException(validFiles(data),
-            "Ungültige Projektdateien. Erlaubt sind 256 Dateien und 1 MiB mit dub.json und source/app.d.");
+            "Ungültige Projektdateien. Erlaubt sind 256 Dateien und 1 MiB mit dub.json oder dub.sdl und source/app.d.");
         Project result;
         result.name = name;
         foreach (path, file; parseJSON(data, 3).object) result.files[path] = file.str;
@@ -69,13 +67,8 @@ struct Project {
 
     /// Whether other packages can use the public names.
     bool isLibrary() const {
-        try {
-            auto recipe = parseJSON(files.get("dub.json", "{}"), 16);
-            if (recipe.type != JSONType.object || "targetType" !in recipe) return false;
-            return ["library", "staticLibrary", "dynamicLibrary", "sourceLibrary"].canFind(recipe["targetType"].str);
-        } catch (JSONException) {
-            return false;
-        }
+        return ["library", "staticLibrary", "dynamicLibrary", "sourceLibrary"]
+            .canFind(recipeValue(files, "targetType"));
     }
 }
 

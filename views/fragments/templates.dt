@@ -1,0 +1,44 @@
+h2.tool-title Projektvorlagen
+- if (notice.length)
+  .alert.alert-success(role="status")= notice
+table.table.table-sm.table-vcenter
+  thead
+    tr
+      th Vorlage
+      th Dateien
+      th
+  tbody
+    - foreach (item; templates)
+      tr
+        td.text-break
+          = item.name
+          .text-secondary= item.description
+        td= item.files.length
+        td.text-end.text-nowrap
+          button.btn.btn-sm(type="button", data-template="#{item.id}") Projekt anlegen
+          - if (!item.isBuiltIn)
+            button.btn.btn-sm(type="button", hx-post="/ui/templates/edit", hx-target="#tool-content", name="id", value="#{item.id}") Bearbeiten
+            button.btn.btn-sm.btn-outline-danger(type="button", hx-post="/ui/templates/remove", hx-target="#tool-content", hx-confirm="Vorlage #{item.name} löschen?", name="id", value="#{item.id}") Löschen
+form.card(hx-post="/ui/templates/save", hx-target="#tool-message")
+  .card-header
+    h3.card-title= edited.id.length ? edited.name ~ " bearbeiten" : "Aktuelles Projekt als Vorlage speichern"
+  .card-body
+    input(type="hidden", name="isNew", value="#{edited.id.length ? \"false\" : \"true\"}")
+    .row.g-2
+      .col-6
+        label.form-label(for="template-id") Kennung
+        input#template-id.form-control(name="id", value="#{edited.id}", readonly="#{edited.id.length > 0}", required, pattern="[a-z][a-z0-9\\-]*", maxlength="32", placeholder="web-service")
+      .col-6
+        label.form-label(for="template-name") Name
+        input#template-name.form-control(name="name", value="#{edited.name}", required, maxlength="60", placeholder="Webdienst")
+      .col-12
+        label.form-label(for="template-description") Beschreibung
+        textarea#template-description.form-control(name="description", rows="2", maxlength="500")= "\n" ~ edited.description
+      - if (edited.id.length)
+        .col-12
+          label.form-check
+            input.form-check-input(type="checkbox", name="replaceFiles", value="true")
+            span.form-check-label Dateien durch das aktuelle Projekt ersetzen
+    .form-text In allen Dateien steht {{name}} für den Projektnamen und {{module}} für den Namen als D-Bezeichner. Der Name in der Paketbeschreibung wird beim Speichern automatisch ersetzt.
+  .card-footer
+    button.btn.btn-primary(type="submit") Speichern

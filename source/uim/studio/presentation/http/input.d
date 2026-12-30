@@ -6,6 +6,7 @@ import std.conv : to;
 import std.string : indexOf, strip;
 import uim.studio.domain.exceptions.errors;
 import uim.studio.domain.types.debugging;
+import uim.studio.domain.types.recipe : RecipeFormat;
 import uim.studio.domain.types.toolchain;
 import uim.studio.ports.gateways.toolchain;
 
@@ -15,6 +16,14 @@ BuildAction parseAction(string text) {
         case "run": return BuildAction.run;
         case "test": return BuildAction.test;
         default: throw new NotFoundException("Unbekannte Aktion.");
+    }
+}
+
+RecipeFormat parseRecipeFormat(string text) {
+    switch (text) {
+        case "json": return RecipeFormat.json;
+        case "sdl": return RecipeFormat.sdl;
+        default: throw new ValidationException("Unbekanntes Format.");
     }
 }
 

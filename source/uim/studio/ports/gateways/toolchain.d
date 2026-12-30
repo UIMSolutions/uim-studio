@@ -1,6 +1,7 @@
 module uim.studio.ports.gateways.toolchain;
 
 import uim.studio.domain.types.debugging;
+import uim.studio.domain.types.recipe : RecipeFormat;
 import uim.studio.domain.types.toolchain;
 
 /// A project that is ready for a compiler.
@@ -19,6 +20,9 @@ interface Toolchain {
     CommandResult test(BuildJob job);
     /// Start the program that `build` has created.
     CommandResult run(BuildJob job, ProgramInput input);
+    /// Translate a recipe into the other format. Comments and formatting get lost.
+    /// Throws: ValidationException if the recipe has errors
+    string convertRecipe(string content, RecipeFormat target);
 }
 
 /// Driven port: controls one program at a time.

@@ -81,3 +81,10 @@ nav button{min-height:0}
 @media(max-width:850px){#tool{position:absolute;left:54px;right:0;top:55px;bottom:28px;width:auto;z-index:11}}
 @media(max-width:560px){#tool{left:43px}}
 #tool td .btn+.btn{margin-left:6px}
+.CodeMirror-foldgutter{width:15px}
+.CodeMirror-foldgutter-open,.CodeMirror-foldgutter-folded{color:#72798e;text-align:center}
+.CodeMirror-foldgutter-folded{color:var(--accent)}
+.CodeMirror-foldmarker{color:var(--accent);background:#aa8eff26;border-radius:4px;padding:0 5px;margin:0 3px;text-shadow:none;font:inherit}
+.CodeMirror-linenumber{padding-right:9px}
+#body .form-select{margin-bottom:12px}
+#fold{margin-left:auto}

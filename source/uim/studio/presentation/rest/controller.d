@@ -8,7 +8,10 @@ import uim.studio.application.services.markdownrenderer;
 import uim.studio.application.usecases.managesnapshots;
 import uim.studio.container;
 import uim.studio.domain.entities.language;
+import uim.studio.domain.entities.snippet;
+import uim.studio.domain.entities.template_;
 import uim.studio.domain.exceptions.errors;
+import uim.studio.domain.types.recipe : fileName;
 import uim.studio.domain.types.toolchain;
 import uim.studio.domain.types.workspace : maxBytes;
 import uim.studio.presentation.http.errors;
@@ -36,6 +39,17 @@ final class RestController {
         router.post(prefix ~ "/languages", guarded(&createLanguage));
         router.put(prefix ~ "/languages/:id", guarded(&updateLanguage));
         router.delete_(prefix ~ "/languages/:id", guarded(&removeLanguage));
+        router.get(prefix ~ "/snippets", guarded(&listSnippets));
+        router.post(prefix ~ "/snippets", guarded(&createSnippet));
+        router.put(prefix ~ "/snippets/:id", guarded(&updateSnippet));
+        router.delete_(prefix ~ "/snippets/:id", guarded(&removeSnippet));
+        router.get(prefix ~ "/templates", guarded(&listTemplates));
+        router.post(prefix ~ "/templates", guarded(&createTemplate));
+        router.get(prefix ~ "/templates/:id", guarded(&showTemplate));
+        router.put(prefix ~ "/templates/:id", guarded(&updateTemplate));
+        router.delete_(prefix ~ "/templates/:id", guarded(&removeTemplate));
+        router.post(prefix ~ "/templates/:id/projects", guarded(&instantiateTemplate));
+        router.post(prefix ~ "/recipes", guarded(&convertRecipe));
         router.get(prefix ~ "/compilers", guarded(&listCompilers));
         router.post(prefix ~ "/builds", guarded(&build));
         router.post(prefix ~ "/debug", guarded(&startDebugging));
@@ -144,7 +158,82 @@ final class RestController {
         response.writeVoidBody();
     }
 
+    // Snippets
+
+    private void listSnippets(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, JSONValue(container.snippets.list.map!(item => toJson(item)).array));
+    }
+
+    private static Snippet snippetOf(JSONValue json, string id) {
+        return Snippet(id, text(json, "name"), text(json, "language"), text(json, "prefix"), text(json, "text"));
+    }
+
+    private void createSnippet(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        container.snippets.create(snippetOf(json, text(json, "id")));
+        send(response, toJson(container.snippets.get(text(json, "id"))), HttpStatus.Created);
+    }
+
+    private void updateSnippet(HTTPServerRequest request, HTTPServerResponse response) {
+        const id = request.params["id"];
+        container.snippets.update(snippetOf(readObject(request), id));
+        send(response, toJson(container.snippets.get(id)));
+    }
+
+    private void removeSnippet(HTTPServerRequest request, HTTPServerResponse response) {
+        container.snippets.remove(request.params["id"]);
+        response.writeVoidBody();
+    }
+
+    // Templates
+
+    private void listTemplates(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, JSONValue(container.templates.list.map!(item => toSummary(item)).array));
+    }
+
+    private void showTemplate(HTTPServerRequest request, HTTPServerResponse response) {
+        send(response, toJson(container.templates.get(request.params["id"])));
+    }
+
+    private static Template templateOf(JSONValue json, string id) {
+        string[string] files;
+        if ("files" in json) foreach (path, content; json["files"].object) files[path] = content.str;
+        return Template(id, text(json, "name"), text(json, "description"), files);
+    }
+
+    private void createTemplate(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        container.templates.create(templateOf(json, text(json, "id")));
+        send(response, toJson(container.templates.get(text(json, "id"))), HttpStatus.Created);
+    }
+
+    private void updateTemplate(HTTPServerRequest request, HTTPServerResponse response) {
+        const id = request.params["id"];
+        container.templates.update(templateOf(readObject(request), id));
+        send(response, toJson(container.templates.get(id)));
+    }
+
+    private void removeTemplate(HTTPServerRequest request, HTTPServerResponse response) {
+        container.templates.remove(request.params["id"]);
+        response.writeVoidBody();
+    }
+
+    private void instantiateTemplate(HTTPServerRequest request, HTTPServerResponse response) {
+        const name = text(readObject(request), "name");
+        JSONValue result;
+        result["name"] = name;
+        result["files"] = JSONValue(container.templates.instantiate(request.params["id"], name));
+        send(response, result);
+    }
+
     // Toolchain
+
+    private void convertRecipe(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        const format = parseRecipeFormat(text(json, "format"));
+        const content = container.builder.convertRecipe(projectOf(json), format);
+        send(response, JSONValue(["file": format.fileName, "content": content]));
+    }
 
     private void listCompilers(HTTPServerRequest request, HTTPServerResponse response) {
         send(response, JSONValue(container.builder.list.map!(item => toJson(item)).array));

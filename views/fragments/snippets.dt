@@ -1,0 +1,51 @@
+h2.tool-title Code-Snippets
+- if (notice.length)
+  .alert.alert-success(role="status")= notice
+p.text-secondary Kürzel im Editor tippen und Tab drücken. Tab springt danach zur nächsten Stelle, Esc beendet. Strg+Leertaste öffnet diese Ansicht.
+table.table.table-sm.table-vcenter
+  thead
+    tr
+      th Kürzel
+      th Name
+      th Sprache
+      th
+  tbody
+    - foreach (item; snippets)
+      tr
+        td
+          code= item.prefix
+        td.text-break(title="#{item.text}")= item.name
+        td= item.language.length ? item.language : "alle"
+        td.text-end.text-nowrap
+          button.btn.btn-sm(type="button", data-insert="#{item.id}") Einfügen
+          - if (!item.isBuiltIn)
+            button.btn.btn-sm(type="button", hx-post="/ui/snippets/edit", hx-target="#tool-content", name="id", value="#{item.id}") Bearbeiten
+            button.btn.btn-sm.btn-outline-danger(type="button", hx-post="/ui/snippets/remove", hx-target="#tool-content", hx-confirm="Snippet #{item.name} löschen?", name="id", value="#{item.id}") Löschen
+form.card(hx-post="/ui/snippets/save", hx-target="#tool-message")
+  .card-header
+    h3.card-title= edited.id.length ? edited.name ~ " bearbeiten" : "Neues Snippet"
+  .card-body
+    input(type="hidden", name="isNew", value="#{edited.id.length ? \"false\" : \"true\"}")
+    .row.g-2
+      .col-6
+        label.form-label(for="snippet-id") Kennung
+        input#snippet-id.form-control(name="id", value="#{edited.id}", readonly="#{edited.id.length > 0}", required, pattern="[a-z][a-z0-9\\-]*", maxlength="32", placeholder="log-info")
+      .col-6
+        label.form-label(for="snippet-name") Name
+        input#snippet-name.form-control(name="name", value="#{edited.name}", required, maxlength="60", placeholder="Meldung protokollieren")
+      .col-6
+        label.form-label(for="snippet-prefix") Kürzel
+        input#snippet-prefix.form-control(name="prefix", value="#{edited.prefix}", required, pattern="[A-Za-z][A-Za-z0-9_]*", maxlength="32", placeholder="log")
+      .col-6
+        label.form-label(for="snippet-language") Sprache
+        select#snippet-language.form-select(name="language")
+          option(value="") alle
+          - foreach (language; languages)
+            option(value="#{language.id}", selected="#{language.id == (edited.id.length ? edited.language : \"d\")}")= language.name
+      .col-12
+        label.form-label(for="snippet-text") Code
+        textarea#snippet-text.form-control.font-monospace(name="text", rows="8", required, spellcheck="false", placeholder="logInfo(\"${1:Text}\");${0}")= "\n" ~ edited.text
+        .form-text ${1:Text} markiert eine Stelle zum Ausfüllen, gleiche Nummern werden gemeinsam geändert. ${0} ist die letzte Cursorposition.
+  .card-footer.btn-list
+    button.btn.btn-primary(type="submit") Speichern
+    button.btn(type="button", data-selection="snippet-text") Auswahl aus dem Editor übernehmen

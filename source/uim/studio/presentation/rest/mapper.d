@@ -7,6 +7,8 @@ import std.json;
 import std.string : chomp;
 import uim.studio.domain.entities.language;
 import uim.studio.domain.entities.report;
+import uim.studio.domain.entities.snippet;
+import uim.studio.domain.entities.template_;
 import uim.studio.domain.enumerations.symbols;
 import uim.studio.domain.types.debugging;
 import uim.studio.domain.types.toolchain;
@@ -24,6 +26,33 @@ JSONValue toJson(const Language language) {
     result["editorMode"] = language.editorMode;
     result["fileTemplate"] = language.fileTemplate;
     result["isBuiltIn"] = language.isBuiltIn;
+    return result;
+}
+
+JSONValue toJson(const Snippet snippet) {
+    JSONValue result;
+    result["id"] = snippet.id;
+    result["name"] = snippet.name;
+    result["language"] = snippet.language;
+    result["prefix"] = snippet.prefix;
+    result["text"] = snippet.text;
+    result["isBuiltIn"] = snippet.isBuiltIn;
+    return result;
+}
+
+/// Without the files, which can be large.
+JSONValue toSummary(const Template item) {
+    JSONValue result;
+    result["id"] = item.id;
+    result["name"] = item.name;
+    result["description"] = item.description;
+    result["isBuiltIn"] = item.isBuiltIn;
+    return result;
+}
+
+JSONValue toJson(const Template item) {
+    auto result = toSummary(item);
+    result["files"] = JSONValue(item.files);
     return result;
 }
 

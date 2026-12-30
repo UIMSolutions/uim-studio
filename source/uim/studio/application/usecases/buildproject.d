@@ -8,6 +8,7 @@ import uim.studio.application.usecases.managelanguages;
 import uim.studio.domain.exceptions.errors;
 import uim.studio.domain.services.diagnostics;
 import uim.studio.domain.types.debugging;
+import uim.studio.domain.types.recipe;
 import uim.studio.domain.types.toolchain;
 import uim.studio.ports.gateways.toolchain;
 
@@ -91,6 +92,15 @@ final class BuildProject {
         return debugger.execute(session, command);
     }
 
+    /// Recipe of the project in the other format. The caller replaces the file.
+    string convertRecipe(Project project, RecipeFormat target) {
+        const file = recipeFile(project.files);
+        enforce!ConflictException(file != target.fileName, "Das Projekt verwendet bereits " ~ file ~ ".");
+        lock();
+        scope(exit) isBusy = false;
+        return toolchain.convertRecipe(project.files[file], target);
+    }
+
     /// End programs that are being debugged.
     void close() { debugger.close(); }
 
@@ -134,6 +144,7 @@ version (unittest) private final class FakeTools : Toolchain, Debugger {
     }
     CommandResult test(BuildJob job) { calls ~= "test"; return CommandResult(0); }
     CommandResult run(BuildJob job, ProgramInput input) { calls ~= "run"; return CommandResult(3); }
+    string convertRecipe(string content, RecipeFormat target) { return target.fileName ~ content; }
     bool isAvailable() { return true; }
     DebugState start(BuildJob, ProgramInput, Breakpoint[]) { active = true; return DebugState("s"); }
     DebugState execute(string, DebugCommand) { active = false; return DebugState("s", DebugStatus.finished); }
@@ -172,6 +183,9 @@ unittest {
     assertThrown!UnavailableException(execute("dmd", BuildAction.compile));
     builder.control("s", DebugCommand.stop);
     execute("dmd", BuildAction.compile);
+
+    assert(builder.convertRecipe(project, RecipeFormat.sdl) == "dub.sdl{}");
+    assertThrown!ConflictException(builder.convertRecipe(project, RecipeFormat.json));
 
     assert(builder.forProject(project).length == 3);
     project.files[projectFile] = `{"languages":["json"]}`;
