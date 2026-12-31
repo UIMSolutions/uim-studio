@@ -268,6 +268,8 @@ unittest {
     auto accounts = new ManageAccounts(stores, new FakeSecrets);
     string[] revoked;
     accounts.onRevoked = (tenant, user) { revoked ~= tenant ~ "/" ~ user; };
+    assertThrown!ValidationException(accounts.initialize(null, true));
+    assertThrown!ValidationException(accounts.initialize("short-password", true));
     assert(accounts.initialize(null).length == 20 && accounts.initialize(null) is null);
     const operator = Identity("default", "admin", "", Role.operator);
     enum password = "0123456789";

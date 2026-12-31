@@ -1,141 +1,132 @@
-cd 
-
 # UIM Studio
 
-Lokale Entwicklungsumgebung für die Programmiersprache D. UIM Studio läuft im Browser oder in einem eigenen Fenster und kann D-Projekte bearbeiten, bauen, debuggen, messen, analysieren und dokumentieren. Compiler und Programme laufen dabei in einer Sandbox.
+UIM Studio is a Linux development environment for D. Edit, build, debug, benchmark, analyze and document projects in a browser or a desktop window. Compilers and programs run in a sandbox by default.
 
-Stand: Version 0.2.0 in Entwicklung, nur für Linux. Gedacht für einen einzelnen Benutzer auf dem eigenen Rechner oder, mit Benutzerkonten, für mehrere Mandanten auf einem Server.
+Version 0.2.0 is in development. Run locally on your own machine or host a private team on a [public HTTPS server](#public-https-server).
 
-## Inhalt
+## Contents
 
-- [Schnellstart](#schnellstart)
-- [Betriebsarten](#betriebsarten)
-- [Funktionen](#funktionen)
-- [Sicherheit](#sicherheit)
-- [Konfiguration](#konfiguration)
-- [API](#api)
-- [Entwicklung](#entwicklung)
-- [Architektur](#architektur)
-- [Ausblick](#ausblick)
-- [Lizenz](#lizenz)
+[Quick start](#quick-start) · [Modes](#modes) · [Features](#features) · [Security](#security) · [Configuration](#configuration) · [API](#api) · [Development](#development) · [Architecture](#architecture) · [Roadmap](#roadmap) · [License](#license)
 
-## Schnellstart
+## Quick start
 
-Zum Bauen sind LDC oder DMD und DUB nötig. Damit das Studio selbst Programme übersetzen und debuggen kann, braucht es außerdem `/usr/bin/bwrap` (Bubblewrap), `/usr/bin/prlimit` und `gdb`. Der erste Build lädt Abhängigkeiten aus dem Netz, sofern sie nicht im DUB-Cache liegen.
+Install LDC or DMD and DUB. Studio also needs `/usr/bin/bwrap` (Bubblewrap), `/usr/bin/prlimit` and GDB to compile and debug programs. The first build downloads dependencies missing from the DUB cache.
 
 ```sh
 dub build --compiler=ldc2
 ./bin/uim-studio
 ```
 
-Danach [http://127.0.0.1:8787](http://127.0.0.1:8787) öffnen. Das Beispielprojekt ist bereits geladen, F5 öffnet die Build-Ansicht, ein weiteres F5 übersetzt und startet es.
+Open [http://127.0.0.1:8787](http://127.0.0.1:8787). The sample project is ready. Press F5 to open the build panel and F5 again to compile and run.
 
-## Betriebsarten
+## Modes
 
-|                                      | Statisch                           | Server               | Desktop                        | Flatpak                                          |
-| ------------------------------------ | ---------------------------------- | -------------------- | ------------------------------ | ------------------------------------------------ |
-| Start                                | beliebiger Webserver für `dist` | `./bin/uim-studio` | `./bin/uim-studio --desktop` | `flatpak run io.github.UIMSolutions.UIMStudio` |
-| Oberfläche                          | Browser                            | Browser              | eigenes Fenster                | eigenes Fenster                                  |
-| Adresse                              | frei wählbar                      | `127.0.0.1:8787`   | `127.0.0.1:8788`             | nur innerhalb der App                            |
-| Bearbeiten, Suchen, ZIP-Export       | ja                                 | ja                   | ja                             | ja                                               |
-| Bauen, Debuggen, Messen, Analysieren | nein                               | ja                   | ja                             | ja                                               |
-| Zugangsschlüssel                    | –                                 | wahlweise            | immer                          | immer                                            |
-| Isolierung der Programme             | –                                 | Bubblewrap           | Bubblewrap                     | Flatpak-Portal                                   |
+| | Static | Server | Desktop | Flatpak |
+| --- | --- | --- | --- | --- |
+| Start | Serve `dist` | `./bin/uim-studio` | `./bin/uim-studio --desktop` | `flatpak run io.github.UIMSolutions.UIMStudio` |
+| UI | Browser | Browser | Window | Window |
+| Default address | Your choice | `127.0.0.1:8787` | `127.0.0.1:8788` | Internal only |
+| Edit, search, export ZIP | Yes | Yes | Yes | Yes |
+| Build, debug, measure, analyze | No | Yes | Yes | Yes |
+| Access token | — | Optional locally | Always | Always |
+| Isolation | — | Bubblewrap | Bubblewrap | Flatpak portal |
 
-Projekte liegen im localStorage des Browsers oder Fensters. Dieser Speicher ist je Adresse und Port getrennt, daher zeigt ein anderer Port andere Projekte. Nur einen Tab gleichzeitig verwenden und Projekte vor dem Löschen von Browserdaten als ZIP oder auf dem Server sichern. Ein ZIP lässt sich noch nicht wieder einlesen.
+Projects live in the browser or window's localStorage, separately for each origin including its port. Use one tab at a time. Before clearing browser data, export a ZIP or save a server snapshot. ZIP import is not available yet.
 
-### Statisch
+### Static
 
-Benötigt keinen Build und kein CDN, alle Bibliotheken liegen mit ihren Lizenztexten unter `dist/vendor`.
+No build or CDN required. Libraries and licenses are in `dist/vendor`.
 
 ```sh
 python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
 
-„Prüfen“ kontrolliert hier nur die JSON-Syntax, zwei Felder der Paketbeschreibung und per Textmuster den Einstiegspunkt. Kommentare können das Ergebnis verfälschen.
+Static checks cover JSON syntax, two package fields and a text pattern for the entry point. Comments can affect the result.
 
 ### Server
 
-Das Datenbank-Symbol oben sichert ein Projekt auf dem Server oder öffnet eine Sicherung als neues Projekt. Jede Sicherung braucht einen freien Namen, vorhandene werden nie überschrieben. Ist der Projektname beim Öffnen schon vergeben, erhält das Projekt eine Nummer.
+Use the database icon to save a snapshot or open one as a new project. Each snapshot requires a unique name. Studio adds a number if the project name is taken. Storage defaults to `data` on a filesystem that supports hard links.
 
-Die Daten liegen unter `data`. Das Dateisystem muss Hardlinks unterstützen.
+#### Multiple users
 
-#### Mehrere Benutzer
-
-Mit Benutzerkonten können mehrere Personen das Studio nutzen, getrennt nach Mandanten:
+Enable tenant accounts locally with
 
 ```sh
 STUDIO_ACCOUNTS=true ./bin/uim-studio
 ```
 
-Der erste Start legt den Mandanten `default` mit dem Benutzer `admin` an und zeigt dessen Passwort einmalig im Terminal. `STUDIO_ADMIN_PASSWORD` gibt es stattdessen vor, mit mindestens 10 Zeichen. Wer nur eine Person ist, braucht keine Konten.
+The first local start creates `default/admin` and displays a generated password once unless you supply `STUDIO_ADMIN_PASSWORD` (minimum 10 characters). Public startup has stricter requirements.
 
-| Rolle | Darf |
+| Role | Permissions |
 | --- | --- |
-| Benutzer | Eigene Projekte anlegen und in freigegebenen mitarbeiten |
-| Admin | Zusätzlich Benutzer und Gruppen des eigenen Mandanten sowie alle dort abgelegten Projekte verwalten |
-| Betreiber | Zusätzlich Mandanten anlegen, sperren und deren Konten verwalten. Projekte anderer Mandanten sieht er im Studio nicht. |
+| Member | Create personal projects and collaborate on shared ones |
+| Admin | Also manage users, groups and all hosted projects in the tenant |
+| Operator | Also create and disable tenants and administer their accounts. Other tenants' projects remain hidden in Studio. |
 
-Die Verwaltung ist das Schild links in der Leiste. Gesperrte Benutzer und Mandanten verlieren den Zugang sofort. Wird ein Benutzer gelöscht, gehen seine abgelegten Projekte an einen Admin über, Sicherungen und Token werden entfernt.
+Use the shield in the left toolbar for administration. Disabling users or tenants revokes access immediately. Deleting a user transfers hosted projects to an admin and removes snapshots and tokens.
 
-| Bereich | Gilt für |
-| --- | --- |
-| Projekte im Browser, Sicherungen, GitHub-Token, Builds, Debugger | den Benutzer |
-| Sprachen, Snippets, Vorlagen, Benutzer, Gruppen, abgelegte Projekte | den Mandanten |
+Browser projects, snapshots, GitHub tokens, builds and debuggers belong to individual users. Languages, snippets, templates, users, groups and hosted projects belong to a tenant.
 
-#### Gemeinsame Projekte
+#### Shared projects
 
-Unter „Zusammenarbeit“ legt „Auf dem Server ablegen“ das aktuelle Projekt auf den Server. Danach lassen sich Benutzer und Gruppen des Mandanten hinzufügen, mit dem Recht „lesen“, „bearbeiten“ oder „verwalten“. Sie finden das Projekt oben über den Projektnamen.
+In Collaboration, save the current project on the server and grant tenant users or groups read, write or manage rights. The highest applicable permission wins. Open shared projects from the project name at the top.
 
-- Strg+S überträgt die Änderungen. Änderungen anderer erscheinen innerhalb von etwa zehn Sekunden.
-- Haben zwei Personen dieselbe Datei geändert, fragt das Studio vor dem Überschreiben. Gleichzeitiges Schreiben in derselben Datei wie in einem Online-Dokument gibt es nicht.
-- Bei mehreren Rechten, zum Beispiel über Gruppen, gilt das höchste.
+Ctrl+S uploads changes. Other users' changes appear within about ten seconds. Studio asks before overwriting conflicting edits. It does not merge simultaneous edits to the same file in real time.
 
-#### Erreichbar im Netzwerk
+#### Public HTTPS server
 
-Der Server hört nur auf `127.0.0.1`. Andere Rechner erreichen ihn am besten über einen Reverse Proxy mit HTTPS auf derselben Maschine, der den Header `Host` unverändert weitergibt:
+**Use a dedicated hostname and trusted team accounts.** Keep the listener on `127.0.0.1` behind a same-host HTTPS reverse proxy. Restrict access at the proxy with MFA or a VPN. Never forward a public port to the default local configuration.
 
-```sh
-STUDIO_ACCOUNTS=true STUDIO_PUBLIC_URL=https://studio.example.org ./bin/uim-studio
+1. Run as a dedicated unprivileged Linux user with a private persistent data directory. Install compilers under `/usr`. Limit CPU, memory, processes and disk space on the host.
+2. Set the exact browser origin in lowercase without a trailing slash. Supply a unique random initial password of at least 16 bytes through a secret manager or the interactive Bash prompt below. Remove it from the service environment after initialization. Existing tenants keep their credentials.
+3. Configure the [example Nginx virtual host](deploy/studio.nginx.conf) with your hostname and certificate paths. Preserve the original Host and Origin headers. Only expose HTTPS. Validate with `nginx -t` before reloading.
+4. Verify that `/` redirects to login, unauthenticated API requests with the Studio header return 401 and the backend port is unreachable externally. Test login, project access and logout over HTTPS before inviting users.
+
+```bash
+export STUDIO_ACCOUNTS=true STUDIO_PUBLIC_URL=https://studio.example.org
+export STUDIO_STORAGE_PATH=/var/lib/uim-studio
+read -rsp 'Initial admin password: ' STUDIO_ADMIN_PASSWORD
+export STUDIO_ADMIN_PASSWORD
+./bin/uim-studio
+unset STUDIO_ADMIN_PASSWORD
 ```
 
-Ohne Proxy kommen `STUDIO_ADDRESS=0.0.0.0` sowie Zertifikat und Schlüssel hinzu. Der Server verlangt für andere Adressen als `127.0.0.1` Benutzerkonten und eine öffentliche Adresse mit HTTPS. Vorher den Abschnitt [Benutzerkonten](#benutzerkonten) lesen.
+For later starts omit the password prompt and export. For direct TLS also set `STUDIO_ADDRESS=0.0.0.0`, `STUDIO_TLS_CERTIFICATE` and `STUDIO_TLS_KEY`. Match the public port to the listener or port mapping. Provide equivalent request limits and access controls.
+
+**Upgrade note.** Any explicit `server.publicUrl` or address other than `127.0.0.1` activates public mode. Studio requires accounts, an HTTPS origin and HTTPS for GitHub. It refuses extra build mounts, shared read paths and program network access. Non-loopback listeners require their own TLS credentials. HSTS applies to this hostname for one year.
 
 ### Desktop
 
-Benötigt WebKitGTK 6.0 und GTK 4, unter Ubuntu das Paket `libwebkitgtk-6.0-4`. Der Serverbetrieb braucht beides nicht.
+Install WebKitGTK 6.0 and GTK 4 (Ubuntu package `libwebkitgtk-6.0-4`). Server mode needs neither. Closing the window stops the server. Only one window can use a data directory at a time.
 
-- Das Schließen des Fensters beendet auch den Server.
-- Daten liegen unter `~/.local/share/uim-studio`, die optionale Konfiguration unter `~/.config/uim-studio/config.json`.
-- Das Fenster zeigt nur das Studio selbst, keine anderen Webseiten oder lokalen Dateien. Angeklickte Links ins Web öffnen sich im Browser. Downloads fragen nach dem Speicherort.
-- Je Datenverzeichnis läuft nur ein Fenster.
+Data lives in `~/.local/share/uim-studio` and optional settings in `~/.config/uim-studio/config.json`. The window displays Studio only. Web links open in the browser and downloads prompt for a destination.
 
-#### Projekte in Ordnern
+#### Folder projects
 
-Neben den Projekten im Fenster lassen sich auch Projekte auf der Festplatte bearbeiten: oben auf den Projektnamen klicken und „Ordner öffnen …“ wählen. Der Ordner braucht `dub.json` oder `dub.sdl`.
+Click the project name and choose Open folder. The folder must contain `dub.json` or `dub.sdl`.
 
-- Strg+S oder das Speichern-Symbol schreibt in den Ordner. Bis dahin bleiben Änderungen im Fenster erhalten, auch nach einem Neustart.
-- Änderungen anderer Programme erscheinen, sobald das Fenster wieder aktiv wird. Wurde dieselbe Datei auf beiden Seiten geändert, fragt das Studio vor dem Überschreiben.
-- Gebaut wird eine Kopie mit dem Stand aus dem Editor. Programme und Build-Ergebnisse landen nicht im Ordner. Pakete außerhalb des Ordners, zum Beispiel `path="../lib"`, fehlen dabei.
-- Geladen werden bis zu 240 Textdateien mit zusammen 896 KiB, D-Quellen zuerst. Versteckte Dateien und `node_modules` werden übergangen, Links und Binärdateien nicht geladen. Das Studio nennt Dateien, die fehlen.
-- `"access": {"folders": false}` schaltet die Funktion ab. Im Serverbetrieb ist sie aus. Mit `true` verlangt der Server einen Zugangsschlüssel, und der Pfad wird eingetippt.
+- Ctrl+S or the save icon writes to disk. Until then edits persist in the window across restarts.
+- On focus, Studio detects external changes and asks before overwriting conflicts.
+- Builds use a copy of the editor contents. Output stays outside the folder. Dependencies outside it, such as `path="../lib"`, are missing.
+- Studio loads up to 240 text files totaling 896 KiB, prioritizing D sources. It skips hidden files, `node_modules`, links and binaries and reports missing files.
+- Set `"access": {"folders": false}` to disable this feature. Local server mode defaults to disabled. Enabling it requires a token and manual path entry.
 
 ### Flatpak
 
-Die App enthält LDC, DUB und gdb. Zum Bauen einmalig SDK und Erweiterungen installieren:
+The app includes LDC, DUB and GDB. Install the SDK and extensions once.
 
 ```sh
 flatpak install --user flathub org.gnome.Sdk//51 org.freedesktop.Sdk.Extension.ldc//26.08 org.freedesktop.Sdk.Extension.llvm22//26.08
 ```
 
-Danach im Ordner `packaging/flatpak` bauen und starten:
+Build and run from `packaging/flatpak`.
 
 ```sh
 flatpak-builder --user --install --force-clean build-dir io.github.UIMSolutions.UIMStudio.yml
 flatpak run io.github.UIMSolutions.UIMStudio
 ```
 
-Eine Datei zum Weitergeben erzeugen und auf dem Zielrechner installieren. Beim Installieren lädt Flatpak die Laufzeitumgebung von Flathub.
+To distribute a bundle, create it and install on the target machine. Flatpak downloads the runtime from Flathub.
 
 ```sh
 flatpak-builder --force-clean --repo=repo build-dir io.github.UIMSolutions.UIMStudio.yml
@@ -143,368 +134,349 @@ flatpak build-bundle repo uim-studio.flatpak io.github.UIMSolutions.UIMStudio --
 flatpak install --user uim-studio.flatpak
 ```
 
-Die App hat keinen Zugriff auf Netzwerk und persönliche Dateien, außer auf Projektordner, die im Dialog gewählt werden. Daten und Konfiguration liegen unter `~/.var/app/io.github.UIMSolutions.UIMStudio` in `data/uim-studio` und `config/uim-studio/config.json`. Weitere Rechte vergibst du selbst:
+By default the app cannot access the network or personal files except folders selected in the dialog. Under `~/.var/app/io.github.UIMSolutions.UIMStudio`, data lives in `data/uim-studio` and settings in `config/uim-studio/config.json`.
 
-| Zweck                                            | Befehl                                                                                       |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Lokale DUB-Pakete verwenden                      | `flatpak override --user --filesystem=~/.dub/packages:ro io.github.UIMSolutions.UIMStudio` |
-| Ordner freigeben, zusätzlich zu `access.read` | `flatpak override --user --filesystem=~/Daten:ro io.github.UIMSolutions.UIMStudio`         |
-| Netzwerk für GitHub und für `access.network` | `flatpak override --user --share=network io.github.UIMSolutions.UIMStudio`                 |
-| Auf den Debugger verzichten                      | `flatpak override --user --disallow=devel io.github.UIMSolutions.UIMStudio`                |
-| DMD ergänzen                                    | `flatpak install --user flathub org.freedesktop.Sdk.Extension.dmd//26.08`                  |
+| Optional change | Command |
+| --- | --- |
+| Read local DUB packages | `flatpak override --user --filesystem=~/.dub/packages:ro io.github.UIMSolutions.UIMStudio` |
+| Allow a directory in addition to `access.read` | `flatpak override --user --filesystem=~/Daten:ro io.github.UIMSolutions.UIMStudio` |
+| Allow GitHub and `access.network` | `flatpak override --user --share=network io.github.UIMSolutions.UIMStudio` |
+| Disable debugging | `flatpak override --user --disallow=devel io.github.UIMSolutions.UIMStudio` |
+| Add DMD | `flatpak install --user flathub org.freedesktop.Sdk.Extension.dmd//26.08` |
 
 ### GitHub
 
-Repositorys lassen sich in jeder Betriebsart außer der statischen öffnen: oben auf den Projektnamen klicken und „Von GitHub öffnen …“ wählen. Öffentliche Repositorys sind ohne Anmeldung lesbar.
+In any non-static mode, click the project name and choose Open from GitHub. Public repositories allow anonymous reads. For private repositories or writes, save a token in Profile. In GitHub Settings → Developer settings → Personal access tokens, create a fine-grained token limited to the required repositories. Select the organization as resource owner where applicable. Grant Contents read access for reading, write access for commits and Workflows permission only for workflow changes. Password authentication is unavailable.
 
-Für private Repositorys und zum Schreiben ein Token im Profil (links in der Leiste) speichern. Auf GitHub unter Settings → Developer settings → Personal access tokens anlegen, am besten ein „Fine-grained token“ mit dem Recht „Contents: Read and write“ nur für die benötigten Repositorys. Bei Repositorys einer Organisation muss sie beim Token als „Resource owner“ gewählt sein. Wer Dateien unter `.github/workflows` ändert, braucht zusätzlich das Recht „Workflows“. Benutzername und Passwort nimmt GitHub für Programme nicht an.
+Ctrl+S prompts for a commit message and commits to the current or a new branch. Create pull requests on GitHub. On focus, Studio checks for new commits at most once a minute and prompts on conflicts. Commits preserve history. [Folder limits](#folder-projects) apply. Unloaded files stay unchanged. Submodules and Git LFS are not resolved. Token storage requires desktop mode, an access token or accounts.
 
-- Strg+S fragt nach einer Beschreibung und erzeugt einen Commit auf dem aktuellen oder einem neuen Branch. Pull Requests entstehen auf GitHub.
-- Neue Commits anderer erscheinen, wenn das Fenster wieder aktiv wird, höchstens einmal je Minute geprüft. Bei Änderungen an derselben Datei fragt das Studio vor dem Überschreiben. Ein Commit überschreibt nie die Historie.
-- Es gelten die Grenzen wie bei [Projekten in Ordnern](#projekte-in-ordnern). Nicht geladene Dateien bleiben im Repository unverändert.
-- Untermodule und Git LFS werden nicht aufgelöst.
-- Tokens speichert der Server nur im Desktop-Modus, mit Zugangsschlüssel oder mit Benutzerkonten.
+## Features
 
-## Funktionen
+Create projects from the project name at the top. Add files by relative path in Explorer. Project search shows up to 100 matches. Server tools appear in the left toolbar. Help (F1) and About are also available in static mode.
 
-Projekte werden oben über den Projektnamen angelegt, Dateien im Explorer mit ihrem relativen Pfad. Die Projektsuche zeigt bis zu 100 Treffer. Die übrigen Werkzeuge erscheinen links in der Leiste, sobald die Seite vom lokalen Server kommt.
+| Tool | Purpose |
+| --- | --- |
+| Build, run, debug | Select compiler and build type, arguments and standard input. Click beside a line number to set a breakpoint. |
+| Benchmarks and profiling | Compare timings, expensive functions and allocations |
+| Analysis | Explore modules, imports and declaration references |
+| Documentation | Generate Markdown from Ddoc, download it or save as `docs/API.md` |
+| Snippets | Insert code or create snippets from a selection |
+| Templates | Turn projects into reusable templates |
+| Languages | Define and select project languages |
+| Collaboration | Host and share projects with account users and groups |
+| Administration | Manage tenants, users and groups according to role |
+| Profile | Manage GitHub token, change password and sign out |
 
-| Werkzeug                       | Zweck                                                                                                                       |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| Kompilieren, Starten, Debuggen | Compiler und Build-Typ wählen, Argumente und Standardeingabe angeben. Haltepunkte per Klick neben die Zeilennummer setzen. |
-| Benchmarks und Profiling       | Laufzeiten vergleichen, teure Funktionen und Speicheranforderungen finden                                                   |
-| Analyse                        | Module, Importe und Verwendungen aller Deklarationen                                                                        |
-| Dokumentation                  | Markdown aus Ddoc-Kommentaren, als `docs/API.md` im Projekt speichern oder herunterladen                                  |
-| Code-Snippets                  | Codebausteine einfügen und eigene anlegen, auch aus der Auswahl im Editor                                                  |
-| Projektvorlagen                | Das aktuelle Projekt als Vorlage speichern und neue Projekte daraus anlegen                                                 |
-| Sprachen                       | Sprachen für das Projekt auswählen und eigene anlegen                                                                     |
-| Zusammenarbeit                 | Projekt auf dem Server ablegen und für Benutzer und Gruppen freigeben, nur mit Benutzerkonten                              |
-| Verwaltung                     | Mandanten, Benutzer und Gruppen, nur für Admins                                                                            |
-| Profil                         | GitHub-Token, eigenes Passwort, Abmelden                                                                                    |
+Built-in languages, snippets and templates are read-only. Studio saves compiler and language choices in `uim-studio.json`.
 
-Hilfe (F1) und Info stehen unten in der Leiste, auch im statischen Betrieb.
+### Highlighting and diagnostics
 
-Mitgelieferte Snippets, Vorlagen und Sprachen sind nicht änderbar. Die gewählten Sprachen und der Compiler stehen im Projekt in `uim-studio.json`.
-
-### Farben, Fehler und Warnungen
-
-Der Editor zeigt Datentypen, Funktionen und Bezeichner in D, JavaScript und TypeScript in eigenen Farben. Er entscheidet nach der Schreibweise: Eigene Datentypen beginnen mit einem Großbuchstaben, auf Funktionen folgt eine Klammer oder in D ein Template-Argument. Aufrufe ohne Klammern sehen daher wie Bezeichner aus.
-
-Fehler sind immer rot, Warnungen gelb. Meldungen des letzten Builds stehen in der Build-Ansicht, unter „Probleme“ und direkt unter der betroffenen Zeile.
+D, JavaScript and TypeScript highlighting uses naming conventions. Type names start with uppercase letters. Functions precede parentheses or D template arguments. Calls without parentheses may look like identifiers. Errors are red and warnings yellow. The last build's messages appear in Build, Problems and below the affected lines.
 
 ### Markdown
 
-Für Markdown-Dateien gibt es eine Werkzeugleiste und eine Vorschau, die mit dem Text mitläuft. Links auf Projektdateien öffnen diese im Editor. HTML zeigt die Vorschau als Text und statt Bildern deren Beschreibung, damit eine fremde Datei weder Skripte ausführen noch andere Server erreichen kann.
+The toolbar and live preview follow the text. Project links open in the editor. The preview renders HTML as text and images as descriptions to avoid running scripts or contacting remote servers.
 
-### Tastenkürzel
+### Shortcuts
 
-| Taste                | Wirkung                                                                  |
-| -------------------- | ------------------------------------------------------------------------ |
-| F1                   | Hilfe                                                                    |
-| F5                   | Build-Ansicht öffnen, darin übersetzen und starten                     |
-| F9                   | Block am Cursor ein- oder ausklappen                                     |
-| Umschalt+F9, Strg+F9 | Alles einklappen, alles ausklappen                                       |
-| Umschalt+F12         | Verwendungen des Namens am Cursor                                        |
-| Strg+Leertaste       | Snippets anzeigen                                                        |
-| Tab                  | Kürzel durch das Snippet ersetzen, danach zur nächsten Stelle springen |
-| Strg+B, Strg+I, Strg+K | In Markdown: fett, kursiv, Link |
-| Esc                  | Ausfüllen des Snippets beenden                                          |
-
-### Werte beim Debuggen
-
-Im angehaltenen Programm zeigt die Build-Ansicht die Variablen der aktuellen Funktion. „+“ neben einem Wert oder das Eingabefeld nimmt ihn in „Überwachte Werte“ auf. Diese Liste gehört zum Projekt und bleibt für spätere Sitzungen erhalten. Hat sich ein Wert seit dem letzten Halt geändert, ist er hervorgehoben.
-
-| Art | Anzeige |
+| Keys | Action |
 | --- | --- |
-| Struct, Klasse | Felder zum Aufklappen, bei Klassen die des tatsächlichen Typs mit den Feldern der Basisklassen |
-| `JSONValue` aus `std.json`, `Json` aus vibe.d | JSON-Text, bis 4000 Zeichen |
-| Arrays, assoziative Arrays | Elemente, höchstens 50 |
+| F1 | Help |
+| F5 | Open Build, then compile and run |
+| F9 | Toggle folding at cursor |
+| Shift+F9 / Ctrl+F9 | Fold / unfold all |
+| Shift+F12 | Find references |
+| Ctrl+Space | Show snippets |
+| Tab | Expand snippet or move to next placeholder |
+| Ctrl+B / Ctrl+I / Ctrl+K | Markdown bold / italic / link |
+| Esc | Finish snippet entry |
 
-Überwachen lassen sich Namen, Felder und Elemente wie `bestellung.posten[0].name` oder `daten["liste"][1]`. Aufrufe und Rechnungen sind nicht möglich, damit das Überwachen das Programm nicht verändert. Die Ansicht braucht gdb ab Version 12 mit Python, sonst erscheinen die Werte im Format von gdb. DMD beschreibt Enums unvollständig, ihr Wert fehlt dann.
+### Debug values
 
-### Benchmarks und Profiling
+When paused, Build shows locals. Use + or the input field to add persistent project watches. Changed values are highlighted. Expand structs and classes to see fields including inherited fields of the runtime type. Studio displays `std.json.JSONValue` and vibe.d `Json` as up to 4,000 characters and arrays or associative arrays as up to 50 entries.
 
-Ein Benchmark baut das Projekt und misst 3 bis 100 Läufe des ganzen Programms, wahlweise mit mehreren Compilern. Ein zusätzlicher erster Lauf zählt nicht mit. Gemessen wird innerhalb der Sandbox, der Start des Prozesses ist enthalten. Alle Läufe eines Compilers müssen zusammen innerhalb von `build.buildTimeout` enden. „Zum letzten Mal“ vergleicht mit der vorigen Messung bei gleichem Build-Typ und gleichen Eingaben, bis die Seite neu geladen wird. Für einzelne Funktionen gibt es das Snippet `bench`.
+Watch names, fields and elements such as `order.items[0].name` or `data["list"][1]`. Calls and calculations are disabled to avoid side effects. Rich display needs GDB 12+ with Python. Otherwise GDB formatting applies. DMD may omit enum values.
 
-| Profil   | Zeigt                                                    | Compiler |
-| -------- | -------------------------------------------------------- | -------- |
-| Laufzeit | Anteil der eigenen Zeit und Zahl der Aufrufe je Funktion | DMD, LDC |
-| Speicher | Stellen, an denen der Garbage Collector Speicher vergibt | DMD      |
+### Benchmarks and profiling
 
-Profile entstehen erst am Programmende, das innerhalb von `build.runTimeout` erreicht sein muss. Die Messung bremst das Programm, daher sind nur die Anteile aussagekräftig.
+A benchmark builds and times 3–100 whole-program runs per compiler after one uncounted warm-up. Timings inside the sandbox include process startup. All runs per compiler must fit within `build.buildTimeout`. Compare with the last measurement using the same build type and inputs until reload. Use the `bench` snippet for individual functions.
 
-### Analyse
+DMD and LDC report self time and calls per function. DMD also reports garbage collector allocation sites. Profiles require normal completion within `build.runTimeout`. Profiling adds overhead, so compare relative shares.
 
-Namen werden ohne Typinferenz aufgelöst. Mehrdeutige Treffer sind markiert.
+### Analysis
 
-### Snippets und Vorlagen
+Name resolution uses no type inference. Ambiguous results are marked.
 
-In Snippets markiert `${1:Text}` eine Stelle zum Ausfüllen. Gleiche Nummern werden gemeinsam geändert, `${0}` ist die letzte Cursorposition.
+### Snippets and templates
 
-In Vorlagen steht `{{name}}` für den Projektnamen und `{{module}}` für den Namen als D-Bezeichner. Beim Speichern eines Projekts als Vorlage wird nur der Name in der Paketbeschreibung automatisch ersetzt.
+`${1:Text}` marks a placeholder. Equal numbers change together. `${0}` marks the final cursor position. Templates use `{{name}}` for the project name and `{{module}}` for its D identifier. Saving a template automatically substitutes the name only in the package description.
 
-### dub.json und dub.sdl
+### dub.json and dub.sdl
 
-Die Build-Ansicht wechselt zwischen beiden Formaten. DUB wandelt die Datei um, dabei gehen Kommentare und Formatierung verloren. Sind beide Dateien vorhanden, gilt `dub.json`.
+Build can convert between formats using DUB. Conversion loses comments and formatting. When both files exist, `dub.json` takes precedence.
 
-## Sicherheit
+## Security
 
-Der Server ist standardmäßig nur unter `127.0.0.1` erreichbar. Außer Tokens verschlüsselt er gespeicherte Daten nicht, und er begrenzt ihre Gesamtmenge nicht. Ohne Benutzerkonten keine Portweiterleitung einrichten.
+The default listener is local. Studio does not encrypt stored project data or limit total storage. Never forward the local service without configuring [public mode](#public-https-server).
 
-### Isolierung
+### Isolation
 
-Compiler, Programme und Debugger laufen ohne Netzwerk und ohne Zugriff auf das Benutzerverzeichnis. Dafür sorgt Bubblewrap, in der Flatpak-App das Flatpak-Portal.
+Bubblewrap (the Flatpak portal in Flatpak) isolates compilers, programs and debuggers from the home directory and network by default. Bubblewrap exposes the project, `/usr`, selected `/etc` files, configured build mounts and read-only `~/.dub/packages`. Keep sensitive dependencies out of this cache. DUB runs offline. Fetch dependencies beforehand with `dub fetch`.
 
-- Mit Bubblewrap sind außer dem Projekt `/usr`, wenige Systemdateien aus `/etc`, die Verzeichnisse aus `build.mounts` und lesend `~/.dub/packages` sichtbar.
-- DUB lädt nichts nach. Abhängigkeiten vorher mit `dub fetch` holen.
-- Grenzen je Befehl sind 8 GiB Adressraum, 512 MiB je Datei, 256 KiB Ausgabe und die eingestellten Laufzeiten.
-- Je Benutzer läuft immer nur ein Vorgang gleichzeitig, insgesamt höchstens `build.parallel`.
+Limits per command are 8 GiB address space, 512 MiB per file, 256 KiB output and configured timeouts. One operation runs per user, up to `build.parallel` overall. On Ubuntu 23.10+ AppArmor may require a profile for `/usr/bin/bwrap`.
 
-Unter Ubuntu ab 23.10 kann AppArmor Bubblewrap blockieren. Dann ein AppArmor-Profil für `/usr/bin/bwrap` einrichten.
+**Warning:** `STUDIO_SANDBOX=off` runs compilers and programs with all privileges of the service user. Use only for trusted local code.
 
-> **Achtung:** Mit `STUDIO_SANDBOX=off` laufen Compiler und Programme mit allen Rechten des Benutzers. Nur für eigenen Code verwenden.
+### Access grants
 
-### Freigaben
-
-Programme bekommen nur, was in der Konfiguration unter `access` steht und beim Start mit „Freigaben für diesen Start verwenden“ eingeschaltet wird. Das gilt für Starten, Debuggen, Benchmarks und Profile, nicht für Compiler und Tests. Projekte und Vorlagen können keine Freigaben erteilen.
+Local runs, debugging, benchmarks and profiles can opt into configured permissions. Compilers and tests cannot. Projects and templates cannot grant access.
 
 ```json
 "access": {"network": false, "read": "~/Daten", "write": "/srv/ausgabe"}
 ```
 
-Mehrere Ordner trennt ein Doppelpunkt. Im Programm haben sie denselben Pfad. Systemordner, das Datenverzeichnis des Studios und seine Konfiguration lassen sich nicht freigeben.
+Separate directories with colons. Paths are unchanged inside the program. System directories, Studio data and configuration are excluded. Network access includes local services, abstract sockets and potentially the X11 display. Local single-user network access requires a token.
 
-Das Netzwerk umfasst auch Dienste auf diesem Rechner und abstrakte Sockets, unter X11 möglicherweise die grafische Oberfläche. Deshalb verlangt der Server dann einen Zugangsschlüssel.
+### Access tokens
 
-### Zugangsschlüssel
+Without authentication, any local user or process can use Studio. `STUDIO_TOKEN=auto` generates a fresh token and prints the full address on startup. Protect that output. Custom tokens require at least 16 letters, digits or hyphens. Scripts use `Authorization: Bearer <token>`.
 
-Ohne Schlüssel erreichen alle Programme und Benutzer dieses Rechners den Server. Mit `STUDIO_TOKEN=auto` erzeugt jeder Start einen neuen und zeigt die vollständige Adresse an. Ein eigener Schlüssel braucht mindestens 16 Buchstaben, Ziffern oder Bindestriche. Skripte senden ihn im Header `Authorization: Bearer`.
+### Accounts
 
-### Benutzerkonten
+- Passwords use scrypt. After five failures the delay doubles up to five minutes. Behind a proxy, clients share the proxy address. Rate-limit logins at the edge as well. If the failure table fills, new login keys can be blocked until entries expire.
+- Sessions expire after 12 idle hours, restart, password change or suspension. Public cookies use `__Host-`, Secure, HttpOnly and SameSite=Strict.
+- Accounts require filesystem storage and sandboxing. They exclude tokens, folder editing and write grants. Local read and network grants apply to all tenants.
+- All tenants share one process, operating system user and kernel. Separate mutually untrusted teams into independent virtual machines. Avoid running unreviewed code on the public host.
+- Signing out leaves browser data on the device. Use separate browser profiles on shared machines.
+- Studio provides neither an access audit log nor built-in MFA.
 
-- Passwörter werden mit scrypt gespeichert. Nach fünf Fehlversuchen verdoppelt sich die Wartezeit jeweils, bis fünf Minuten. Hinter einem Proxy zählen alle Anmeldungen als ein Rechner, dort kann jemand einen fremden Benutzer so kurzzeitig aussperren.
-- Eine Sitzung endet nach zwölf Stunden ohne Anfrage, beim Neustart des Servers, bei neuem Passwort und bei Sperrung.
-- Mit Konten sind `server.token`, `access.folders`, `access.write` und `STUDIO_SANDBOX=off` nicht erlaubt. `access.read` und `access.network` gelten für alle Mandanten.
-- Alle Mandanten teilen sich einen Prozess, einen Systembenutzer und den Kernel. Bubblewrap trennt ihre Programme, ersetzt aber keine virtuellen Maschinen. Personen, denen du nicht vertraust, brauchen getrennte Installationen.
-- Browserdaten bleiben nach dem Abmelden auf dem Rechner. An gemeinsam genutzten Rechnern getrennte Browserprofile verwenden.
-- Es gibt kein Protokoll der Zugriffe und keine Zwei-Faktor-Anmeldung.
+### GitHub tokens
 
-### GitHub-Token
+Studio encrypts tokens with AES-256-GCM in `storage.path`. The key is in `secret.key` in the same directory. Reading the entire directory gives access to tokens. Keep the key separate from data backups and protect both. Studio never displays saved tokens or passes them to programs. It sends them only to the configured GitHub API.
 
-Das Token liegt mit AES-256-GCM verschlüsselt unter `storage.path`, der Schlüssel dazu in `secret.key` im selben Ordner. Wer den ganzen Ordner lesen kann, kann auch das Token lesen. Der Schlüssel schützt also nur einzelne Dateien, zum Beispiel in einer Sicherungskopie ohne `secret.key`. Das Studio zeigt ein Token nie wieder an, gibt es nicht an Programme weiter und sendet es nur an die Adresse aus `github.api`.
+## Configuration
 
-## Konfiguration
+Studio reads `config/default.json` or `STUDIO_CONFIG`. Desktop uses the user configuration unless overridden. Environment variables take precedence.
 
-Der Server liest `config/default.json` oder die Datei aus `STUDIO_CONFIG`. Im Desktop-Modus gilt ohne `STUDIO_CONFIG` die Konfiguration des Benutzers. Umgebungsvariablen haben Vorrang.
+| Setting | Environment | Default | Values |
+| --- | --- | --- | --- |
+| `server.port` | `STUDIO_PORT` | 8787, Desktop 8788 | Port number |
+| `server.tlsCertificate` | `STUDIO_TLS_CERTIFICATE` | empty | Certificate chain file, requires key |
+| `server.tlsKey` | `STUDIO_TLS_KEY` | empty | Private key file |
+| `server.token` | `STUDIO_TOKEN` | empty | `auto` or custom token |
+| `server.address` | `STUDIO_ADDRESS` | `127.0.0.1` | Listener IP |
+| `server.publicUrl` | `STUDIO_PUBLIC_URL` | empty | Exact HTTPS browser origin |
+| `accounts.enabled` | `STUDIO_ACCOUNTS` | `false` | Boolean, always false on desktop |
+| `accounts.adminPassword` | `STUDIO_ADMIN_PASSWORD` | empty | Initial password, required on first public start |
+| `github.api` | `STUDIO_GITHUB_API` | `https://api.github.com` | GitHub Enterprise supports `https://…/api/v3` |
+| `github.certificates` | `STUDIO_GITHUB_CERTIFICATES` | empty | Trusted certificate file, defaults to system trust |
+| `access.network` | `STUDIO_ACCESS_NETWORK` | `false` | Boolean |
+| `access.read` | `STUDIO_ACCESS_READ` | empty | Colon-separated directories |
+| `access.write` | `STUDIO_ACCESS_WRITE` | empty | Colon-separated directories |
+| `access.folders` | `STUDIO_ACCESS_FOLDERS` | `false`, Desktop `true` | Boolean |
+| `storage.type` | `STUDIO_STORAGE` | `filesystem` | `filesystem` or `memory` |
+| `storage.path` | `STUDIO_STORAGE_PATH` | `data` | Directory |
+| `build.sandbox` | `STUDIO_SANDBOX` | `required` | `required` or `off` |
+| `build.mounts` | `STUDIO_BUILD_MOUNTS` | empty | Colon-separated directories |
+| `build.buildTimeout` | `STUDIO_BUILD_TIMEOUT` | 120 | 1–3600 seconds |
+| `build.runTimeout` | `STUDIO_RUN_TIMEOUT` | 10 | 1–3600 seconds |
+| `build.parallel` | `STUDIO_BUILD_PARALLEL` | 4 | 1–64 simultaneous operations across users |
+| `logging.level` | `STUDIO_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
-| Einstellung               | Umgebungsvariable          | Standard           | Werte                                    |
-| ------------------------- | -------------------------- | ------------------ | ---------------------------------------- |
-| `server.port`           | `STUDIO_PORT`            | 8787, Desktop 8788 | Portnummer                               |
-| `server.tlsCertificate` | `STUDIO_TLS_CERTIFICATE` | leer               | Pfad, nur zusammen mit `server.tlsKey` |
-| `server.tlsKey`         | `STUDIO_TLS_KEY`         | leer               | Pfad                                     |
-| `server.token`          | `STUDIO_TOKEN`           | leer               | `auto` oder eigener Schlüssel         |
-| `server.address`        | `STUDIO_ADDRESS`         | `127.0.0.1`      | IP-Adresse, siehe [Netzwerk](#erreichbar-im-netzwerk) |
-| `server.publicUrl`      | `STUDIO_PUBLIC_URL`      | leer               | Adresse im Browser, zum Beispiel `https://studio.example.org` |
-| `accounts.enabled`      | `STUDIO_ACCOUNTS`        | `false`          | `true`, `false`, im Desktop-Modus immer `false` |
-| `accounts.adminPassword` | `STUDIO_ADMIN_PASSWORD` | leer               | Passwort für den ersten Start, leer erzeugt eines |
-| `github.api`            | `STUDIO_GITHUB_API`      | `https://api.github.com` | Für GitHub Enterprise `https://…/api/v3` |
-| `github.certificates`   | `STUDIO_GITHUB_CERTIFICATES` | leer           | Datei mit vertrauenswürdigen Zertifikaten, leer für die des Systems |
-| `access.network`        | `STUDIO_ACCESS_NETWORK`  | `false`          | `true`, `false`                      |
-| `access.read`           | `STUDIO_ACCESS_READ`     | leer               | Ordner, mit Doppelpunkt getrennt         |
-| `access.write`          | `STUDIO_ACCESS_WRITE`    | leer               | Ordner, mit Doppelpunkt getrennt         |
-| `access.folders`        | `STUDIO_ACCESS_FOLDERS`  | `false`, Desktop `true` | `true`, `false`                 |
-| `storage.type`          | `STUDIO_STORAGE`         | `filesystem`     | `filesystem`, `memory`               |
-| `storage.path`          | `STUDIO_STORAGE_PATH`    | `data`           | Ordner                                   |
-| `build.sandbox`         | `STUDIO_SANDBOX`         | `required`       | `required`, `off`                    |
-| `build.mounts`          | `STUDIO_BUILD_MOUNTS`    | leer               | Ordner, mit Doppelpunkt getrennt         |
-| `build.buildTimeout`    | `STUDIO_BUILD_TIMEOUT`   | 120                | 1 bis 3600 Sekunden                      |
-| `build.runTimeout`      | `STUDIO_RUN_TIMEOUT`     | 10                 | 1 bis 3600 Sekunden                      |
-| `build.parallel`        | `STUDIO_BUILD_PARALLEL`  | 4                  | 1 bis 64 gleichzeitige Vorgänge aller Benutzer |
-| `logging.level`         | `STUDIO_LOG_LEVEL`       | `info`           | `debug`, `info`, `warn`, `error` |
+### Compilers
 
-### Compiler
-
-DMD, LDC und GDC sind eingetragen. Compiler außerhalb von `/usr` brauchen einen Eintrag in `build.mounts` und müssen im `PATH` stehen oder mit absolutem Pfad angegeben sein.
-
-Ein weiterer Compiler braucht nur einen Eintrag unter `compilers`. Ohne `build` wird er über DUB verwendet. Seine Sprache muss unter Sprachen angelegt sein.
+DMD, LDC and GDC are configured. Local compilers outside `/usr` need `build.mounts` and either PATH lookup or an absolute executable path. Add compilers under `compilers` and register their language first. Omitting `build` selects DUB.
 
 ```json
 {"id": "gcc", "name": "GCC", "language": "c", "executable": "gcc",
  "build": ["{executable}", "-g", "-o", "{output}", "{sources}"]}
 ```
 
-Platzhalter sind `{executable}`, `{mode}`, `{output}` und `{sources}`. Ein optionaler Befehl `test` ermöglicht den Testlauf.
+Supported placeholders are `{executable}`, `{mode}`, `{output}` and `{sources}`. An optional `test` command enables tests.
 
 ## API
 
-Alle Pfade beginnen mit `/api/v1`. Jeder Aufruf benötigt den Header `X-UIM-Studio: 1`, POST und PUT mit Inhalt außerdem `Content-Type: application/json`.
+Prefix all endpoints below with `/api/v1`. Send `X-UIM-Studio: 1` on API and `/ui/` requests. POST and PUT bodies in the API require `Content-Type: application/json`. Local example without authentication:
 
 ```sh
 curl -H 'X-UIM-Studio: 1' http://127.0.0.1:8787/api/v1/compilers
 ```
 
-| Aufruf                               | Ergebnis                                                                                             |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `GET /snapshots/`                  | Namen der Sicherungen                                                                                |
-| `GET /snapshots/{name}`            | Projektdateien                                                                                       |
-| `POST /snapshots/{name}`           | 201 angelegt, 409 Name belegt                                                                        |
-| `POST /folders/read`              | Projekt aus dem Ordner in `path`: `name`, `files`, `versions` und nicht geladene Dateien in `skipped` |
-| `POST /folders/write`             | Neue `versions`, 409 wenn eine Datei inzwischen geändert wurde |
-| `GET, POST /languages`             | Liste der Sprachen, neue Sprache                                                                     |
-| `PUT, DELETE /languages/{id}`      | Sprache ändern, löschen                                                                            |
-| `GET, POST /snippets`              | Liste der Snippets, neues Snippet                                                                    |
-| `PUT, DELETE /snippets/{id}`       | Snippet ändern, löschen                                                                            |
-| `GET, POST /templates`             | Liste der Vorlagen ohne Dateien, neue Vorlage                                                        |
-| `GET, PUT, DELETE /templates/{id}` | Vorlage mit Dateien lesen, ändern, löschen                                                         |
-| `POST /templates/{id}/projects`    | Dateien eines neuen Projekts für den Namen in `name`                                              |
-| `POST /recipes`                    | Umgewandelte Paketbeschreibung, 409 bei gleichem Format                                              |
-| `GET /compilers`                   | Compiler mit Verfügbarkeit und Version                                                              |
-| `GET /sandbox`                     | Art der Isolierung und Freigaben                                                                     |
-| `POST /builds`                     | Ergebnis von Build und Programm mit Diagnosen                                                        |
-| `POST /benchmarks`                 | Messwerte in Mikrosekunden je Compiler                                                               |
-| `POST /profiles`                   | Teuerste Funktionen, 400 wenn der Compiler kein Profil liefert                                       |
-| `POST /debug`                      | 201 Sitzung gestartet, 422 Build fehlgeschlagen                                                      |
-| `POST /debug/{session}/{command}`  | Neuer Zustand der Sitzung nach `next`, `step`, `finish`, `continue`, `pause`, `inspect` oder `stop` |
-| `PUT /debug/{session}/watches`   | Zustand der Sitzung mit den neuen überwachten Werten aus `watches` |
-| `POST /analysis`                   | Module, Deklarationen und Probleme                                                                   |
-| `POST /documentation`              | Dokumentation als Markdown                                                                           |
+With accounts, submit `tenant`, `user` and `password` as URL-encoded form fields to `POST /login` outside the API prefix. Reuse the returned session cookie. Public servers require the exact configured `Origin` on every method except GET and HEAD, including login and logout. Cross-site browser requests are rejected. The Studio header alone never authenticates a user.
 
-Profil und GitHub:
+```bash
+# Bash, using a private cookie jar and a password read from the terminal
+(
+  set -eu
+  origin=https://studio.example.org
+  jar=$(mktemp)
+  trap 'rm -f "$jar"' EXIT
+  read -rsp 'Password: ' password
+  printf '%s' "$password" | curl -fsS -o /dev/null -c "$jar" -H "Origin: $origin" \
+    -d tenant=default -d user=admin --data-urlencode password@- "$origin/login"
+  curl -fsS -b "$jar" -H 'X-UIM-Studio: 1' "$origin/api/v1/profile"
+  curl -fsS -b "$jar" -H 'X-UIM-Studio: 1' -H "Origin: $origin" \
+    -X POST "$origin/api/v1/session/logout"
+)
+```
 
-| Aufruf | Ergebnis |
+| Request | Result |
 | --- | --- |
-| `GET /profile` | Mandant, Benutzer, Rolle und GitHub-Name oder `null` |
-| `PUT, DELETE /profile/github` | Token aus `token` prüfen und speichern, entfernen |
-| `GET /github/repositories` | Repositorys, auf die das Token Zugriff hat |
-| `POST /github/branches` | Namen der Branches von `repository` |
-| `POST /github/read` | Dateien aus `repository` und `branch` wie bei `folders/read`, dazu `commit`. Ohne Dateien, wenn `known` der neueste Commit ist. |
-| `POST /github/commit` | Commit aus `repository`, `branch`, `message` und `changes`, mit `target` auf einem neuen Branch |
+| `GET /snapshots/` | Snapshot names |
+| `GET /snapshots/{name}` | Project files |
+| `POST /snapshots/{name}` | 201 created, 409 name taken |
+| `POST /folders/read` | Read `path` and return `name`, `files`, `versions` and `skipped` |
+| `POST /folders/write` | Updated `versions`, 409 on concurrent edits |
+| `GET, POST /languages` | List or create languages |
+| `PUT, DELETE /languages/{id}` | Update or delete a language |
+| `GET, POST /snippets` | List or create snippets |
+| `PUT, DELETE /snippets/{id}` | Update or delete a snippet |
+| `GET, POST /templates` | List templates without files or create one |
+| `GET, PUT, DELETE /templates/{id}` | Read with files, update or delete |
+| `POST /templates/{id}/projects` | Generate files for project `name` |
+| `POST /recipes` | Convert package format, 409 if unchanged |
+| `GET /compilers` | Compiler availability and versions |
+| `GET /sandbox` | Isolation and access grants |
+| `POST /builds` | Build and program results with diagnostics |
+| `POST /benchmarks` | Microseconds per compiler |
+| `POST /profiles` | Most expensive functions, 400 for unsupported profiles |
+| `POST /debug` | 201 session started, 422 build failed |
+| `POST /debug/{session}/{command}` | Session after `next`, `step`, `finish`, `continue`, `pause`, `inspect` or `stop` |
+| `PUT /debug/{session}/watches` | Session with updated `watches` |
+| `POST /analysis` | Modules, declarations and issues |
+| `POST /documentation` | Markdown documentation |
 
-Nur mit Benutzerkonten. Die Anmeldung ist `POST /login` mit den Formularfeldern `tenant`, `user` und `password`, danach gilt das Cookie der Antwort.
+### Profile and GitHub
 
-| Aufruf | Ergebnis |
+| Request | Result |
 | --- | --- |
-| `POST /session/logout` | Sitzung beendet |
-| `PUT /profile/password` | Passwort aus `password` gesetzt, `current` ist das bisherige |
-| `GET, POST /tenants` | Mandanten, neuer Mandant mit `id`, `name`, `admin`, `password` |
-| `PUT /tenants/{id}` | Name und `isDisabled` ändern |
-| `GET, POST /users` | Benutzer, neuer Benutzer mit `id`, `name`, `password`, `role` |
-| `PUT, DELETE /users/{id}` | Benutzer ändern, löschen. `role` ist `member`, `admin` oder `operator`. |
-| `GET, POST /groups` | Gruppen, neue Gruppe mit `id`, `name`, `members` |
-| `PUT, DELETE /groups/{id}` | Gruppe ändern, löschen |
-| `GET, POST /projects` | Sichtbare Projekte, neues Projekt aus `name` und `files` |
-| `GET, DELETE /projects/{id}` | Projekt mit Dateien lesen, löschen |
-| `GET /projects/{id}/state` | Projekt ohne Dateien, `revision` steigt mit jeder Änderung |
-| `POST /projects/{id}/write` | Wie `folders/write`, ohne `path` |
-| `PUT /projects/{id}/members` | Mitglieder aus `members` mit `id`, `isGroup` und `right`: `read`, `write` oder `manage` |
+| `GET /profile` | Tenant, user, role and GitHub name or `null` |
+| `PUT, DELETE /profile/github` | Validate and store `token` or remove it |
+| `GET /github/repositories` | Repositories accessible to the token |
+| `POST /github/branches` | Branches of `repository` |
+| `POST /github/read` | Read `repository` and `branch` as for folder reads plus `commit`. Files omitted if `known` is current. |
+| `POST /github/commit` | Commit `repository`, `branch`, `message` and `changes`. Use `target` for a new branch. |
 
-Bei Benutzern und Gruppen wählt der Betreiber mit `?tenant=` einen anderen Mandanten.
+### Accounts only
 
-| Status | Bedeutung                                                            |
-| ------ | -------------------------------------------------------------------- |
-| 201    | Angelegt                                                             |
-| 400    | Ungültige Angaben                                                   |
-| 401    | Zugangsschlüssel oder Anmeldung fehlt oder ist falsch               |
-| 403    | Header `X-UIM-Studio` fehlt, falscher Host, fremde Herkunft oder fehlendes Recht |
-| 404    | Unbekannter Name                                                     |
-| 409    | Name, Kennung oder Dateiendung belegt, Eintrag mitgeliefert oder Datei inzwischen geändert |
-| 415    | Inhalt ist kein JSON                                                 |
-| 503    | Compiler oder Sandbox fehlt, oder ein anderer Vorgang läuft         |
+| Request | Result |
+| --- | --- |
+| `POST /session/logout` | End the current session |
+| `PUT /profile/password` | Set `password` using `current` |
+| `GET, POST /tenants` | List tenants or create with `id`, `name`, `admin`, `password` |
+| `PUT /tenants/{id}` | Change name and `isDisabled` |
+| `GET, POST /users` | List users or create with `id`, `name`, `password`, `role` |
+| `PUT, DELETE /users/{id}` | Change or delete users. Roles are `member`, `admin` and `operator`. |
+| `GET, POST /groups` | List groups or create with `id`, `name`, `members` |
+| `PUT, DELETE /groups/{id}` | Change or delete a group |
+| `GET, POST /projects` | List visible projects or create from `name` and `files` |
+| `GET, DELETE /projects/{id}` | Read with files or delete |
+| `GET /projects/{id}/state` | Metadata only. `revision` increases on every change. |
+| `POST /projects/{id}/write` | Like `folders/write` without `path` |
+| `PUT /projects/{id}/members` | Set `members` using `id`, `isGroup` and `right` (`read`, `write` or `manage`) |
 
-### Daten
+Operators can select a different tenant for users and groups via `?tenant=`.
 
-| Objekt    | Felder                                                                                              |
-| --------- | --------------------------------------------------------------------------------------------------- |
-| Sicherung | Relative Pfade mit ihren Textinhalten                                                               |
-| Sprache   | `id`, `name`, `extensions`, `editorMode`, `fileTemplate`                                  |
-| Snippet   | `id`, `name`, `language`, `prefix`, `text`. Ohne `language` gilt es für alle Sprachen. |
-| Vorlage   | `id`, `name`, `description`, `files`                                                        |
-| Projekt   | `name`, `files`                                                                                 |
+| Status | Meaning |
+| --- | --- |
+| 201 | Created |
+| 400 | Invalid input |
+| 401 | Missing or invalid credentials |
+| 403 | Invalid Host, Origin, fetch metadata, missing Studio header or insufficient permissions |
+| 404 | Unknown name |
+| 409 | Duplicate name, ID or extension, built-in entry or concurrent change |
+| 415 | Expected JSON |
+| 503 | Compiler or sandbox unavailable, or another operation in progress |
 
-Projekte und Sicherungen haben höchstens 256 Dateien und 1 MiB einschließlich JSON. `dub.json` oder `dub.sdl` ist erforderlich. Auch unfertige Dateien können gesichert werden.
+### Data
 
-`folders/write` erwartet `path` und `changes`. Jede Änderung hat `file`, `content` und die `version`, auf der sie beruht. Ohne `content` wird die Datei gelöscht. `"force": true` überschreibt fremde Änderungen.
+| Object | Fields |
+| --- | --- |
+| Snapshot | Relative paths mapped to text |
+| Language | `id`, `name`, `extensions`, `editorMode`, `fileTemplate` |
+| Snippet | `id`, `name`, `language`, `prefix`, `text`. Omit language for all languages. |
+| Template | `id`, `name`, `description`, `files` |
+| Project | `name`, `files` |
 
-Builds, Benchmarks, Profile, Debugger, Analyse, Dokumentation und `recipes` erwarten ein Projekt. Weitere Felder:
+Projects and snapshots allow 256 files and 1 MiB including JSON. Include `dub.json` or `dub.sdl`. Incomplete files can be saved.
 
-| Feld            | Aufruf                              | Bedeutung                          |
-| --------------- | ----------------------------------- | ---------------------------------- |
-| `compiler`    | builds, profiles, debug             | Kennung aus `/compilers`         |
-| `action`      | builds                              | `compile`, `run` oder `test` |
-| `compilers`   | benchmarks                          | Liste von Kennungen                |
-| `runs`        | benchmarks                          | 3 bis 100 Läufe, ohne Angabe 10   |
-| `kind`        | profiles                            | `time` oder `memory`           |
-| `mode`        | builds, benchmarks                  | `debug` oder `release`         |
-| `arguments`   | builds, benchmarks, profiles, debug | Liste von Programmargumenten       |
-| `input`       | builds, benchmarks, profiles, debug | Standardeingabe, höchstens 64 KiB |
-| `access`      | builds, benchmarks, profiles, debug | `true` verwendet die Freigaben   |
-| `breakpoints` | debug                               | Liste wie `source/app.d:12`      |
-| `watches`     | debug                               | Liste wie `item.data["list"][1]`, höchstens 50 |
-| `format`      | recipes                             | Zielformat `json` oder `sdl`   |
+`folders/write` accepts `path` and `changes`. Each change includes `file`, `content` and the base `version`. Omitting content deletes the file. `"force": true` overwrites concurrent changes.
 
-## Entwicklung
+Builds, benchmarks, profiles, debugging, analysis, documentation and recipes accept a project with these additional fields.
 
-### Verzeichnisse
+| Field | Endpoint | Meaning |
+| --- | --- | --- |
+| `compiler` | builds, profiles, debug | ID from `/compilers` |
+| `action` | builds | `compile`, `run` or `test` |
+| `compilers` | benchmarks | List of IDs |
+| `runs` | benchmarks | 3–100, default 10 |
+| `kind` | profiles | `time` or `memory` |
+| `mode` | builds, benchmarks | `debug` or `release` |
+| `arguments` | builds, benchmarks, profiles, debug | Program argument list |
+| `input` | builds, benchmarks, profiles, debug | Standard input up to 64 KiB |
+| `access` | builds, benchmarks, profiles, debug | `true` requests configured grants |
+| `breakpoints` | debug | Locations such as `source/app.d:12` |
+| `watches` | debug | Up to 50 expressions such as `item.data["list"][1]` |
+| `format` | recipes | Target `json` or `sdl` |
 
-| Pfad                  | Inhalt                                  |
-| --------------------- | --------------------------------------- |
-| `source`            | Server und Desktop-Fenster in D         |
-| `views`             | Diet-Vorlagen der HTML-Fragmente        |
-| `views/gdb`          | Skript, das im Debugger D-Werte liest  |
-| `dist`              | Oberfläche im Browser mit Bibliotheken |
-| `config`            | Standardkonfiguration                   |
-| `packaging/flatpak` | Manifest und Metadaten der Flatpak-App  |
-| `tests`             | Tests der Oberfläche und der API       |
+## Development
+
+| Directory | Contents |
+| --- | --- |
+| `source` | D server and desktop window |
+| `views` | Diet templates for HTML fragments |
+| `views/gdb` | Debugger script for inspecting D values |
+| `dist` | Browser UI and libraries |
+| `config` | Default settings |
+| `packaging/flatpak` | Flatpak manifest and metadata |
+| `tests` | UI and API tests |
 
 ### Tests
 
 ```sh
-node --test tests/*.test.cjs             # Oberfläche, Node.js ab Version 20
-sha256sum --check tests/vendor.sha256    # Bibliotheken unverändert
-dub test --compiler=ldc2                 # Unit-Tests
-python3 tests/snapshot_api.py            # Sicherungen, braucht den freien Port 8787
-python3 tests/studio_api.py              # Werkzeuge, braucht gcc, gdb, Bubblewrap und einen D-Compiler
-python3 tests/accounts_api.py            # Konten, Freigaben und GitHub mit einem Ersatzserver, braucht openssl
+node --test tests/*.test.cjs             # Browser logic, Node.js 20+
+sha256sum --check tests/vendor.sha256    # Vendor integrity
+dub test --compiler=ldc2                 # Unit tests
+python3 tests/snapshot_api.py            # Requires port 8787
+python3 tests/studio_api.py              # GCC, GDB, Bubblewrap and a D compiler
+python3 tests/accounts_api.py            # Accounts, public mode, sharing and mock GitHub. Requires OpenSSL.
 ```
 
-Die Python-Tests verwenden das zuvor gebaute Programm. `studio_api.py` prüft alle verfügbaren Compiler. Schneller geht es mit einem Aufruf je Compiler in getrennten Terminals, zum Beispiel mit `STUDIO_TEST_COMPILERS=ldc2` und `STUDIO_TEST_COMPILERS=dmd`. Die CI führt alle Tests mit den aktuellen Versionen von DMD und LDC aus, baut aber das Flatpak-Paket nicht.
+Build before running Python tests. `studio_api.py` tests all available compilers. To run in parallel, use separate terminals with `STUDIO_TEST_COMPILERS=ldc2` and `STUDIO_TEST_COMPILERS=dmd`. CI tests current DMD and LDC. Flatpak packaging is outside CI.
 
-Manueller Test im Browser mit einem separaten Profil:
+Manual browser check in a separate profile:
 
-1. Im Beispielprojekt `dub.json` öffnen und vor der ersten Klammer ein x eingeben.
-2. Die Problemliste muss ungültiges JSON melden. Nach einem Neuladen muss der Fehler erhalten bleiben.
-3. Das x entfernen und die leere Problemliste prüfen.
-4. Ein zweites Projekt erstellen, eine Datei unter `source/domain` anlegen und per Projektsuche öffnen.
-5. ZIP exportieren und den Inhalt mit dem Projekt vergleichen.
+1. Insert an x before the opening brace in the sample `dub.json`.
+2. Check for invalid JSON in Problems. Reload and verify the error persists.
+3. Remove the x and verify Problems clears.
+4. Create another project, add a file under `source/domain` and open it via project search.
+5. Export a ZIP and compare its contents with the project.
 
-### Abhängigkeiten
+### Dependencies
 
-Der Server verwendet vibe.d 0.10.7, UIM Foundation 0.3.0, UIM Framework 26.12.4 und libdparse 0.25.1. Die Oberfläche verwendet CodeMirror 5.65.20, Tabler 1.7.3, htmx 2.0.11, Lucide 0.468.0, fflate 0.8.2 und markdown-it 15.3.0.
+Server dependencies include vibe.d 0.10.7, UIM Foundation 0.3.0, UIM Framework 26.12.4 and libdparse 0.25.1. The UI uses CodeMirror 5.65.20, Tabler 1.7.3, htmx 2.0.11, Lucide 0.468.0, fflate 0.8.2 and markdown-it 15.3.0.
 
-Nach Änderungen an `dub.selections.json` in `packaging/flatpak` die Quellenliste mit `python3 update-dub-sources.py` erneuern.
+After changing `dub.selections.json`, run `python3 update-dub-sources.py` in `packaging/flatpak`.
 
-## Architektur
+## Architecture
 
-Hexagonale Architektur unter `source/uim/studio`: Die Fachregeln kennen weder Webserver noch Dateisystem oder Compiler.
+Studio uses hexagonal architecture under `source/uim/studio`. Domain rules are independent of HTTP, filesystems and compilers.
 
-| Schicht                             | Aufgabe                                                                                                              |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `presentation`                    | JSON-Schnittstelle (`rest`), HTML-Fragmente für htmx (`web`), Zugangsprüfung (`http`), Fenster (`desktop`) |
-| `application`                     | Anwendungsfälle                                                                                                     |
-| `domain`                          | Regeln ohne Ein- und Ausgabe                                                                                         |
-| `ports`                           | Schnittstellen nach außen                                                                                           |
-| `persistence`, `infrastructure` | Implementierungen der Ports für Dateien, Compiler, Debugger und Parser                                              |
-| `container.d`                     | Verbindet Anwendungsfälle und Implementierungen                                                                     |
+| Layer | Responsibility |
+| --- | --- |
+| `presentation` | JSON API (`rest`), htmx fragments (`web`), access control (`http`), window (`desktop`) |
+| `application` | Use cases |
+| `domain` | Rules without I/O |
+| `ports` | External interfaces |
+| `persistence`, `infrastructure` | File, compiler, debugger and parser adapters |
+| `container.d` | Wires use cases to implementations |
 
-Ausführlich beschrieben in:
+See [UML.md](UML.md) for use cases, classes, sequences, states and deployment diagrams and [NAFv41.md](NAFv41.md) for the NATO Architecture Framework 4.1 description.
 
-- [UML.md](UML.md): Anwendungsfälle, Klassen, Abläufe, Zustände und Verteilung als UML-Diagramme
-- [NAFv41.md](NAFv41.md): Architekturbeschreibung nach dem NATO Architecture Framework 4.1
+## Roadmap
 
-## Ausblick
+Plans include semantic diagnostics via serve-d and LSP and a uim-developer integration limited to predefined actions.
 
-Für semantische Diagnosen ist serve-d per LSP vorgesehen. Eine Anbindung von uim-developer soll nur fest definierte Aktionen anbieten.
+## License
 
-## Lizenz
-
-Apache License 2.0, siehe [LICENSE](LICENSE). Die Bibliotheken unter `dist/vendor` haben eigene Lizenzen, deren Texte dort liegen.
+Apache License 2.0. See [LICENSE](LICENSE). Third-party licenses are included in `dist/vendor`.
