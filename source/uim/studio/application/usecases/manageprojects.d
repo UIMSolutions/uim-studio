@@ -50,7 +50,7 @@ final class ManageProjects {
         auto project = SharedProject("p" ~ secrets.randomToken[0 .. 20], name, by.user, null, 1, by.user);
         project.validate();
         checkFiles(files);
-        stores.contents(by.tenant).save(ProjectContent(project.id, files));
+        stores.contents(by.tenant).save(ProjectContent(project.id, files, timesOf(files.keys)));
         store.save(project);
         return read(by, project.id);
     }
@@ -69,7 +69,9 @@ final class ManageProjects {
         auto result = state(by, id);
         result.folder.path = id;
         result.folder.name = result.project.name;
-        result.folder.files = filesOf(by, id);
+        const stored = contentOf(by, id);
+        foreach (file, text; stored.files) result.folder.files[file] = text;
+        foreach (file, time; stored.times) result.folder.times[file] = time;
         foreach (file, content; result.folder.files) result.folder.versions[file] = versionOf(content);
         return result;
     }
@@ -79,7 +81,8 @@ final class ManageProjects {
         auto project = require(by, id, ProjectRight.write);
         foreach (change; changes)
             enforce!ValidationException(validPath(change.file), "Ungültiger Pfad " ~ change.file ~ ".");
-        auto files = filesOf(by, id);
+        auto stored = contentOf(by, id);
+        auto files = stored.files, times = stored.times;
         const conflicts = findConflicts(changes, (string file, out string content) {
             if (file !in files) return false;
             content = files[file];
@@ -91,13 +94,15 @@ final class ManageProjects {
         foreach (change; changes) {
             if (change.isRemoved) {
                 files.remove(change.file);
+                times.remove(change.file);
             } else {
                 files[change.file] = change.content;
                 versions[change.file] = versionOf(change.content);
+                foreach (file, time; timesOf([change.file])) times[file] = time;
             }
         }
         checkFiles(files);
-        stores.contents(by.tenant).save(ProjectContent(id, files));
+        stores.contents(by.tenant).save(ProjectContent(id, files, times));
         project.revision++;
         project.editor = by.user;
         stores.projects(by.tenant).save(project);
@@ -132,10 +137,18 @@ final class ManageProjects {
         return view.project;
     }
 
-    private string[string] filesOf(Identity by, string id) {
+    private ProjectContent contentOf(Identity by, string id) {
         ProjectContent content;
         enforce!NotFoundException(stores.contents(by.tenant).find(id, content), "Die Dateien des Projekts fehlen.");
-        return content.files;
+        return content;
+    }
+
+    private static long[string] timesOf(const string[] files) {
+        import std.datetime.systime : Clock;
+        const now = Clock.currTime.toUnixTime * 1000;
+        long[string] result;
+        foreach (file; files) result[file] = now;
+        return result;
     }
 
     private static void checkFiles(string[string] files) {
@@ -180,6 +193,7 @@ unittest {
     projects.write(bob, id, [change], false);
     view = projects.read(ada, id);
     assert(view.folder.files["a.d"] == "two\r\n" && view.project.revision == 2 && view.project.editor == "bob");
+    assert(view.folder.times.length == 2 && view.folder.times["a.d"] > 0);
     change.content = "three\n";
     assertThrown!ConflictException(projects.write(ada, id, [change], false));
     projects.write(ada, id, [change], true);

@@ -40,6 +40,7 @@ final class RestController {
         router.post(prefix ~ "/snapshots/:name", guarded(&saveSnapshot));
         router.post(prefix ~ "/folders/read", guarded(&readFolder));
         router.post(prefix ~ "/folders/write", guarded(&writeFolder));
+        router.post(prefix ~ "/folders/directories", guarded(&createDirectory));
         router.get(prefix ~ "/profile", guarded(&showProfile));
         router.put(prefix ~ "/profile/github", guarded(&setToken));
         router.delete_(prefix ~ "/profile/github", guarded(&removeToken));
@@ -181,6 +182,12 @@ final class RestController {
     private void writeFolder(HTTPServerRequest request, HTTPServerResponse response) {
         auto json = readObject(request);
         send(response, JSONValue(["versions": container.folders.write(text(json, "path"), changesOf(json), isForced(json))]));
+    }
+
+    private void createDirectory(HTTPServerRequest request, HTTPServerResponse response) {
+        auto json = readObject(request);
+        container.folders.createDirectory(text(json, "path"), text(json, "directory"));
+        send(response, JSONValue(["directory": text(json, "directory")]), HttpStatus.Created);
     }
 
     /// A change without content removes the file.

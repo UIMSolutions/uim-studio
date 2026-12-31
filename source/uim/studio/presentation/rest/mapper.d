@@ -65,6 +65,8 @@ JSONValue toJson(const Folder folder) {
     result["name"] = folder.name;
     result["files"] = JSONValue(folder.files);
     result["versions"] = JSONValue(folder.versions);
+    result["times"] = JSONValue(folder.times);
+    result["directories"] = folder.directories.dup;
     result["skipped"] = folder.skipped.dup;
     return result;
 }

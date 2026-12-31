@@ -196,6 +196,8 @@ def test_projects(studio, ada, bob):
     bob.call(200, 'POST', path + '/write', {'changes': [change]})
     state = eve.call(200, 'GET', path + '/state')
     assert state['revision'] == 2 and state['editor'] == 'bob', state
+    times = eve.call(200, 'GET', path)['times']
+    assert set(times) == set(FILES) and all(abs(value / 1000 - time.time()) < 60 for value in times.values()), times
     error = eve.call(409, 'POST', path + '/write', {'changes': [{**change, 'content': '// eve\n'}]})
     assert 'bob' in error['error'], error
     eve.call(200, 'POST', path + '/write', {'changes': [{**change, 'content': '// eve\n'}], 'force': True})

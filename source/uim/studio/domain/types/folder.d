@@ -8,6 +8,8 @@ struct Folder {
     string name;               /// Valid project name made from the name of the directory
     string[string] files;
     string[string] versions;   /// Identifies the content of each file
+    long[string] times;        /// Last change in milliseconds since 1970, if known
+    string[] directories;      /// Relative paths of all directories, also of empty ones, if known
     string[] skipped;          /// Files that the studio cannot edit, for example images
 }
 

@@ -52,6 +52,7 @@ struct SharedProject {
 struct ProjectContent {
     string id;
     string[string] files;
+    long[string] times;   /// Last change of each file in milliseconds since 1970, if known
 
     void validate() const {
         import uim.studio.domain.types.workspace : validFileSet;

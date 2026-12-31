@@ -374,6 +374,7 @@ def test_folders(work):
             except ConnectionRefusedError:
                 time.sleep(.1)
         read = call(200, 'read', path=str(folder))
+        assert read['times']['source/lib.d'] == int((folder / 'source/lib.d').stat().st_mtime) * 1000, read
         assert read['name'] == 'my-project' and sorted(read['files']) == ['dub.sdl', 'source/lib.d'], read
         assert read['skipped'] == ['image.png', 'secret'], read
         call(400, 'read', path='relative')
@@ -391,6 +392,13 @@ def test_folders(work):
         assert (folder / 'source/lib.d').read_text() == '// mine\n'
         for file in ('../x', '/tmp/x', '.git/config', 'secret'):
             call(400, 'write', path=str(folder), changes=[{'file': file, 'content': 'x'}], force=True)
+        # Directories are created at once and listed without files
+        call(201, 'directories', path=str(folder), directory='docs/images')
+        assert (folder / 'docs/images').is_dir()
+        assert call(200, 'read', path=str(folder))['directories'] == ['docs', 'docs/images', 'source']
+        for directory in ('docs', '../x', '/tmp/x', '.git', 'secret/x', 'dub.sdl', ''):
+            call(400, 'directories', path=str(folder), directory=directory)
+        call(401, 'directories', extra={}, path=str(folder), directory='x')
         # A change without content removes the file
         versions = call(200, 'read', path=str(folder))['versions']
         call(200, 'write', path=str(folder), changes=[{'file': 'source/lib.d', 'version': versions['source/lib.d']}])

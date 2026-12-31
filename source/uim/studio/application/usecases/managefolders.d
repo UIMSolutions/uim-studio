@@ -3,6 +3,7 @@ module uim.studio.application.usecases.managefolders;
 import std.exception : enforce;
 import std.path : buildNormalizedPath, isAbsolute;
 import uim.studio.domain.exceptions.errors;
+import uim.studio.domain.services.projectfiles : isHidden;
 import uim.studio.domain.types.folder;
 import uim.studio.domain.types.workspace : validPath;
 import uim.studio.ports.repositories.folders;
@@ -32,6 +33,13 @@ final class ManageFolders {
         return store.write(path, changes, isForced);
     }
 
+    /// Unlike changes of files, this happens at once.
+    void createDirectory(string directory, string path) {
+        const root = checked(directory);
+        enforce!ValidationException(validPath(path) && !isHidden(path), "Ungültiger Pfad " ~ path ~ ".");
+        store.createDirectory(root, path);
+    }
+
     private string checked(string directory) const {
         enforce!UnavailableException(isEnabled, "Projekte in Ordnern gibt es nur im Desktop-Modus.");
         enforce!ValidationException(directory.isAbsolute, "Der Ordner braucht einen vollständigen Pfad.");
@@ -45,13 +53,20 @@ unittest {
     final class FakeFolders : FolderStore {
         Folder read(string directory) { return Folder(directory); }
         string[string] write(string, FileChange[] changes, bool) { return [changes[0].file: "1"]; }
+        void createDirectory(string directory, string path) { created ~= directory ~ ":" ~ path; }
+        string[] created;
     }
 
-    auto folders = new ManageFolders(new FakeFolders, true);
+    auto store = new FakeFolders;
+    auto folders = new ManageFolders(store, true);
     assert(folders.read("/srv/a/../b/").path == "/srv/b");
     assert(folders.write("/srv/b", [FileChange("a.d")], false) == ["a.d": "1"]);
     assertThrown!ValidationException(folders.read("srv"));
     assertThrown!ValidationException(folders.write("/srv/b", [FileChange("../a.d")], false));
     assertThrown!ValidationException(folders.write("/srv/b", [FileChange("a.d"), FileChange("a.d")], false));
+    folders.createDirectory("/srv/b/", "source/domain");
+    foreach (path; ["", "../x", "/x", "a//b", ".git/x", "node_modules"])
+        assertThrown!ValidationException(folders.createDirectory("/srv/b", path));
+    assert(store.created == ["/srv/b:source/domain"]);
     assertThrown!UnavailableException(new ManageFolders(new FakeFolders, false).read("/srv/b"));
 }

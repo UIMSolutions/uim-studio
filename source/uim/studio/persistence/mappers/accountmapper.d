@@ -72,6 +72,7 @@ SharedProject projectOf(string record) {
 string toRecord(const ProjectContent item) {
     JSONValue json = ["id": item.id];
     json["files"] = JSONValue(item.files);
+    json["times"] = JSONValue(item.times);
     return json.toString;
 }
 
@@ -79,7 +80,10 @@ ProjectContent contentOf(string record) {
     auto json = parseJSON(record, 3);
     string[string] files;
     foreach (path, content; json["files"].object) files[path] = content.str;
-    return ProjectContent(json["id"].str, files);
+    long[string] times;
+    // Missing in projects of older versions
+    if ("times" in json) foreach (path, time; json["times"].object) times[path] = time.get!long;
+    return ProjectContent(json["id"].str, files, times);
 }
 
 unittest {
@@ -88,6 +92,7 @@ unittest {
     assert(groupOf(toRecord(Group("a", "A", ["b"]))) == Group("a", "A", ["b"]) && groupOf(toRecord(Group("a", "A"))).members.length == 0);
     const project = SharedProject("p", "p", "ada", [ProjectMember(true, "team", ProjectRight.write)], 3, "bob");
     assert(projectOf(toRecord(project)) == project);
-    auto content = ProjectContent("p", ["a.d": "x\n"]);
+    auto content = ProjectContent("p", ["a.d": "x\n"], ["a.d": 1_700_000_000_000]);
+    assert(contentOf(`{"id":"p","files":{"a.d":""}}`).times.length == 0);
     assert(contentOf(toRecord(content)) == content && credentialOf(toRecord(Credential("a", "b", "c"))) == Credential("a", "b", "c"));
 }

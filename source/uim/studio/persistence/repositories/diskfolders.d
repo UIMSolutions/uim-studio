@@ -21,13 +21,15 @@ final class DiskFolders : FolderStore {
     Folder read(string directory) {
         checkProject(directory);
         FileCollector collector;
-        foreach (file; list(directory, collector.folder.skipped)) {
+        foreach (file; list(directory, collector.folder)) {
             const path = buildPath(directory, file);
             try {
                 if (collector.isFull || getSize(path) > maxProjectSize) collector.skip(file);
                 else {
                     const content = cast(immutable(ubyte)[]) std.file.read(path);
                     collector.add(file, content, versionOf(cast(string) content));
+                    if (file in collector.folder.files)
+                        collector.folder.times[file] = timeLastModified(path).toUnixTime * 1000;
                 }
             } catch (FileException) {
                 collector.skip(file); // Not readable
@@ -38,6 +40,7 @@ final class DiskFolders : FolderStore {
         result.name = projectName(directory);
         enforce!ValidationException(recipeFile(result.files) !is null, "Die Paketbeschreibung ist nicht lesbar.");
         result.skipped.sort();
+        result.directories.sort();
         return result;
     }
 
@@ -65,6 +68,13 @@ final class DiskFolders : FolderStore {
         return versions;
     }
 
+    void createDirectory(string directory, string path) {
+        checkProject(directory);
+        const target = resolve(directory, path);
+        enforce!ValidationException(!exists(target), path ~ " gibt es im Ordner bereits.");
+        makeDirectory(target);
+    }
+
     private static void checkProject(string directory) {
         enforce!NotFoundException(exists(directory) && isDir(directory), "Den Ordner " ~ directory ~ " gibt es nicht.");
         foreach (format; [RecipeFormat.json, RecipeFormat.sdl])
@@ -77,7 +87,7 @@ final class DiskFolders : FolderStore {
     }
 
     /// Relative paths of the files, the most important ones first. Hidden files stay hidden.
-    private static string[] list(string root, ref string[] skipped) {
+    private static string[] list(string root, ref Folder folder) {
         string[] result;
         size_t count;
         void visit(string prefix) {
@@ -86,10 +96,11 @@ final class DiskFolders : FolderStore {
                 const name = baseName(entry.name);
                 const file = prefix.length ? prefix ~ "/" ~ name : name;
                 if (isHidden(name)) continue;
-                if (entry.isSymlink || !validPath(file)) skipped ~= file;
+                if (entry.isSymlink || !validPath(file)) folder.skipped ~= file;
                 else if (entry.isDir) {
+                    folder.directories ~= file;
                     try visit(file);
-                    catch (FileException) skipped ~= file; // Not readable
+                    catch (FileException) folder.skipped ~= file; // Not readable
                 } else if (entry.isFile) result ~= file;
             }
         }
@@ -101,6 +112,12 @@ final class DiskFolders : FolderStore {
 
     /// Path of a file, none of whose parts is a link.
     private static string pathOf(string directory, string file) {
+        const path = resolve(directory, file);
+        enforce!ValidationException(!exists(path) || isFile(path), file ~ " ist keine Datei.");
+        return path;
+    }
+
+    private static string resolve(string directory, string file) {
         string path = directory;
         foreach (part; file.pathSplitter) {
             enforce!ValidationException(!exists(path) || isDir(path), file ~ " liegt unter einer Datei.");
@@ -110,7 +127,6 @@ final class DiskFolders : FolderStore {
             catch (FileException) {} // Does not exist
             enforce!ValidationException(!isLink, file ~ " ist ein Link und wird nicht geändert.");
         }
-        enforce!ValidationException(!exists(path) || isFile(path), file ~ " ist keine Datei.");
         return path;
     }
 
@@ -118,7 +134,7 @@ final class DiskFolders : FolderStore {
     /// but these belong to the user, so they get the permissions that are common in this place.
     private static void replaceFile(string path, string content) {
         const directory = path.dirName;
-        if (!exists(directory)) createDirectory(directory);
+        if (!exists(directory)) makeDirectory(directory);
         const mode = exists(path) ? getAttributes(path) : getAttributes(directory) & octalMode!"666";
         const temporary = buildPath(directory, "." ~ randomUUID().toString ~ ".tmp");
         scope(failure) if (exists(temporary)) remove(temporary);
@@ -127,9 +143,9 @@ final class DiskFolders : FolderStore {
         rename(temporary, path);
     }
 
-    private static void createDirectory(string path) {
+    private static void makeDirectory(string path) {
         const parent = path.dirName;
-        if (!exists(parent)) createDirectory(parent);
+        if (!exists(parent)) makeDirectory(parent);
         mkdir(path);
         setAttributes(path, getAttributes(parent) & octalMode!"7777");
     }
@@ -183,6 +199,13 @@ unittest {
     assertThrown!ConflictException(store.write(root, [FileChange("new.d", true)], false));
     store.write(root, [FileChange("new.d", true, null, store.read(root).versions["new.d"])], false);
     assert(!exists(buildPath(root, "new.d")));
+
+    // Directories exist at once, also without files
+    store.createDirectory(root, "docs/images");
+    assert(isDir(buildPath(root, "docs/images")));
+    assert(store.read(root).directories == ["docs", "docs/images", "source", "views", "views/a"]);
+    foreach (path; ["docs", "dub.sdl", "dub.sdl/x", "etc/x", "etc"])
+        assertThrown!ValidationException(store.createDirectory(root, path));
 
     foreach (file; ["source/link.d", "etc/x", "source", "dub.sdl/x"])
         assertThrown!ValidationException(store.write(root, [FileChange(file, false, "x")], true));

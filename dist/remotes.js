@@ -26,7 +26,8 @@ if ('server' in document.documentElement.dataset) {
       same: (a, b) => a.path === b.path,
       read: remote => post('folders/read', {path: remote.path}),
       update: (remote, result) => { remote.path = result.path; },
-      write: (remote, changes, force) => post('folders/write', {path: remote.path, changes, force})
+      write: (remote, changes, force) => post('folders/write', {path: remote.path, changes, force}),
+      createDirectory: (remote, directory) => post('folders/directories', {path: remote.path, directory})
     },
     project: {
       icon: 'users',
@@ -64,6 +65,9 @@ if ('server' in document.documentElement.dataset) {
     const isShown = project === p, updated = [];
     kinds[project.remote.kind].update(project.remote, result);
     if (!result.files) return;
+    const directories = JSON.stringify(project.directories);
+    takeDirectories(project, result);
+    const isChanged = directories !== JSON.stringify(project.directories);
     for (const path of Object.keys(project.files)) {
       if (Object.hasOwn(result.files, path) || project.changed.includes(path)) continue;
       delete project.files[path];
@@ -77,11 +81,15 @@ if ('server' in document.documentElement.dataset) {
       project.versions[path] = result.versions[path];
       updated.push(path);
     }
+    // GitHub does not tell when a file was changed
+    const timeOf = path => project.changed.includes(path) ? project.times?.[path]
+      : result.times?.[path] ?? (updated.includes(path) ? undefined : project.times?.[path]);
+    project.times = Object.fromEntries(Object.keys(project.files).map(path => [path, timeOf(path)]).filter(([, time]) => time));
     project.tabs = project.tabs.filter(path => Object.hasOwn(project.files, path));
     if (!Object.hasOwn(project.files, project.active)) project.active = project.tabs[0] ?? mainFile(project.files);
     if (!isShown) return;
     save();
-    if (!updated.length) return;
+    if (!updated.length) { if (isChanged) renderTree(); return; }
     for (const path of updated) {
       if (docs.get(path) !== cm.getDoc() || project.active !== path) { docs.delete(path); continue; }
       const cursor = cm.getCursor(), {left, top} = cm.getScrollInfo();
@@ -92,6 +100,11 @@ if ('server' in document.documentElement.dataset) {
     }
     openFile(project.active);
     validate();
+  }
+
+  /// Only a folder knows its empty directories. The other places keep nothing but files.
+  function takeDirectories(project, result) {
+    if (project.remote.kind === 'folder') project.directories = result.directories ?? [];
   }
 
   async function open(remote) {
@@ -105,7 +118,8 @@ if ('server' in document.documentElement.dataset) {
       if (!Object.keys(result.files).length) throw Error('Dort gibt es keine Textdateien.');
       name = freeName(result.name);
       const active = mainFile(result.files);
-      db.projects[name] = {files: result.files, active, tabs: [active], remote, versions: result.versions, changed: []};
+      db.projects[name] = {files: result.files, active, tabs: [active], remote, versions: result.versions, times: result.times ?? {}, changed: []};
+      takeDirectories(db.projects[name], result);
     } else {
       merge(db.projects[name], result);
     }
@@ -292,6 +306,11 @@ if ('server' in document.documentElement.dataset) {
       } finally { busy = false; }
       // Others can have changed other files in the meantime
       if (isDone && remote.kind === 'project') refresh();
+    },
+    /// Create a directory where the project lives, if that place can keep empty ones.
+    async createDirectory(path) {
+      const {remote} = p;
+      if (remote) await kinds[remote.kind].createDirectory?.(remote, path);
     },
     async select(name) {
       try { await open(db.projects[name].remote); } catch (error) {

@@ -47,7 +47,7 @@ struct Material
     }
 }
 `;
-  return {files,active:'source/app.d',tabs:sample?['source/app.d','source/domain/material.d','dub.json']:['source/app.d']};
+  return {files,times:Object.fromEntries(Object.keys(files).map(path=>[path,Date.now()])),active:'source/app.d',tabs:sample?['source/app.d','source/domain/material.d','dub.json']:['source/app.d']};
 }
 // Users of the same browser must not see each other's projects.
 const key='uim-studio-v1'+(document.documentElement.dataset.user?':'+document.documentElement.dataset.user:'');
@@ -62,8 +62,10 @@ const cm=CodeMirror(id('editor'),{theme:'studio',lineNumbers:true,foldGutter:tru
 for(const [name,command] of [['fold','foldAll'],['unfold','unfoldAll']])id(name).onclick=()=>{cm.execCommand(command);cm.focus()};
 // The server adds projects in other places here, see remotes.js.
 let remotes=null, syncing=false;
-/// Remember that a file differs from the original.
-function touch(path){if(p.remote&&!p.changed.includes(path))p.changed.push(path)}
+// Set in panes.js and compare.js.
+let panes=null, compare=null;
+/// Remember when a file was changed, and that it differs from the original.
+function touch(path){(p.times??={})[path]=Date.now();if(p.remote&&!p.changed.includes(path))p.changed.push(path)}
 function stored(){
   // The files of other places are read again when they are opened, but not the unsaved changes
   return {...db,projects:Object.fromEntries(Object.entries(db.projects).map(([name,item])=>[name,!item.remote||name===db.name?item:
@@ -88,11 +90,16 @@ function badge(path){
   return '<span class="kind '+(k==='JSON'?'json':k==='Markdown'?'md':'')+'">'+(({D:'D',JSON:'{}',Markdown:'M'})[k]||'#')+'</span>';
 }
 const base=path=>path.split('/').pop();
-function openFile(path,line){
+function documentOf(path){
   if(!docs.has(path)){docs.set(path,new CodeMirror.Doc(p.files[path],language(path).mode||null));showDiagnostics(path)}
+  return docs.get(path);
+}
+function openFile(path,line){
+  if(line!==undefined)compare?.close();
+  panes?.prepare(path);
   p.active=path;
   if(!p.tabs.includes(path))p.tabs.push(path);
-  if(cm.getDoc()!==docs.get(path))cm.swapDoc(docs.get(path));
+  if(cm.getDoc()!==documentOf(path))cm.swapDoc(documentOf(path));
   if(line!==undefined){cm.setCursor(line,0);cm.scrollIntoView(null,120)}
   id('lang').textContent=lang(path);
   id('crumb').innerHTML=db.name+' › '+path.split('/').join(' › ');
@@ -100,7 +107,7 @@ function openFile(path,line){
   id('tabs').replaceChildren();
   for(const file of p.tabs){
     const t=button(id('tabs'),badge(file)+base(file),()=>openFile(file));
-    t.title=file;
+    t.title=t.dataset.path=file;
     if(file===path)t.className='on';
     if(p.tabs.length>1){
       const x=document.createElement('span');x.className='close';x.textContent='×';x.title='Tab schließen';
@@ -114,20 +121,21 @@ function openFile(path,line){
 }
 function renderTree(){
   id('tree').replaceChildren();
+  const all=directories();
   function folder(path,depth){
     const closed=folded.has(path);
     const b=button(id('tree'),icon(closed?'chevron-right':'chevron-down')+icon(closed?'folder':'folder-open')+(path?base(path):db.name),()=>{
       closed?folded.delete(path):folded.add(path);renderTree();
     });
-    b.style.paddingLeft=10+16*depth+'px';
+    b.style.paddingLeft=10+16*depth+'px';b.dataset.directory=path;
     if(closed)return;
     const prefix=path?path+'/':'';
     const paths=Object.keys(p.files).filter(f=>f.startsWith(prefix)).sort();
-    const dirs=new Set(paths.map(f=>f.slice(prefix.length)).filter(f=>f.includes('/')).map(f=>f.split('/')[0]));
-    for(const dir of dirs)folder(prefix+dir,depth+1);
+    const dirs=[...all].filter(f=>f.startsWith(prefix)&&!f.slice(prefix.length).includes('/')).sort();
+    for(const dir of dirs)folder(dir,depth+1);
     for(const file of paths.filter(f=>!f.slice(prefix.length).includes('/'))){
       const el=button(id('tree'),badge(file)+base(file),()=>{openFile(file);if(innerWidth<=850)sidebar(false)});
-      el.style.paddingLeft=34+16*depth+'px';if(file===p.active)el.className='on';
+      el.dataset.path=file;el.style.paddingLeft=34+16*depth+'px';if(file===p.active)el.className='on';
     }
   }
   folder('',0);lucide.createIcons();
@@ -197,8 +205,9 @@ id('hide').onclick=()=>panel(false);
 id('check').onclick=()=>{mode='output';panel(true);validate();id('log').prepend(new Date().toLocaleTimeString('de-DE')+' ')};
 // Saving and checking the whole project on every key press is slow for large projects.
 let pending=0;
+function flushLater(){clearTimeout(pending);pending=setTimeout(flush,250)}
 function flush(){if(pending){clearTimeout(pending);pending=0;save();outline();validate()}}
-cm.on('change',()=>{if(syncing)return;touch(p.active);p.files[p.active]=cm.getValue();clearTimeout(pending);pending=setTimeout(flush,250)});
+cm.on('change',()=>{if(syncing)return;touch(p.active);p.files[p.active]=cm.getValue();flushLater()});
 addEventListener('pagehide',flush);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 /// Change a file from outside of the editor.
@@ -213,8 +222,9 @@ function replaceFile(path,target,text){
   flush();
   const isActive=p.active===path||p.active===target;
   touch(path);touch(target);
-  delete p.files[path];p.files[target]=text;
+  delete p.files[path];if(path!==target)delete p.times[path];p.files[target]=text;
   docs.delete(path);docs.delete(target);
+  for(const pane of p.panes??[])if(pane.path===path)pane.path=target;
   p.tabs=[...new Set(p.tabs.map(f=>f===path?target:f))];
   if(isActive)openFile(target);else openFile(p.active);
   validate();
@@ -233,12 +243,55 @@ function modal(title,placeholder,submit){
   dialog.showModal();return field;
 }
 function confirmButton(label){const b=button(body,label,null);b.type='submit';b.className='primary'}
-id('add').onclick=()=>{
-  modal('Neue Datei','source/domain/order.d',path=>{
-    if(!/^[a-zA-Z0-9_][\w.-]*(\/[a-zA-Z0-9_][\w.-]*)*$/.test(path)||Object.keys(p.files).some(f=>f===path||f.startsWith(path+'/')||path.startsWith(f+'/'))||path in Object.prototype)return 'Ungültiger oder bereits belegter Pfad.';
-    p.files[path]=template(path);touch(path);folded.clear();dialog.close();openFile(path);
-  });confirmButton('Datei anlegen');
-};
+/// All directories: those of the files, and the ones that were created without a file.
+function directories(){
+  const all=new Set();
+  const add=path=>{for(;path;path=path.includes('/')?path.slice(0,path.lastIndexOf('/')):'')all.add(path)};
+  for(const file of Object.keys(p.files))if(file.includes('/'))add(file.slice(0,file.lastIndexOf('/')));
+  for(const path of p.directories??[])add(path);
+  return all;
+}
+/// Whether a new file or directory can have this path.
+function isFree(path){
+  return /^[a-zA-Z0-9_][\w.-]*(\/[a-zA-Z0-9_][\w.-]*)*$/.test(path)&&!(path in Object.prototype)&&!directories().has(path)
+    &&!Object.keys(p.files).some(f=>f===path||path.startsWith(f+'/'));
+}
+/// Params: parent = directory that is already filled in, or nothing
+function addFile(parent=''){
+  const field=modal('Neue Datei','source/domain/order.d',path=>{
+    if(!isFree(path))return 'Ungültiger oder bereits belegter Pfad.';
+    p.files[path]=template(path);touch(path);folded.clear();dialog.close();compare?.close();openFile(path);
+  });
+  if(parent)field.value=parent+'/';
+  confirmButton('Datei anlegen');
+}
+function addDirectory(parent=''){
+  const project=p, status=document.createElement('p');
+  const field=modal('Neues Verzeichnis','source/domain',value=>{
+    const path=value.replace(/\/+$/,'');
+    if(!isFree(path))return 'Ungültiger oder bereits belegter Pfad.';
+    status.textContent='';
+    Promise.resolve(remotes?.createDirectory(path)).then(()=>{
+      project.directories=[...new Set([...project.directories??[],path])];
+      if(project===p){folded.clear();dialog.close();save();renderTree();[...id('tree').children].find(b=>b.dataset.directory===path)?.focus()}
+    }).catch(error=>{status.textContent=error.message});
+  });
+  if(parent)field.value=parent+'/';
+  status.setAttribute('role','alert');body.append(status);
+  if(p.remote&&p.remote.kind!=='folder')body.append((p.remote.kind==='github'?'GitHub':'Der Server')+' speichert keine leeren Verzeichnisse. Übertragen wird es mit der ersten Datei darin.');
+  confirmButton('Verzeichnis anlegen');
+}
+/// Whether a directory only exists in the studio and has no content.
+function isRemovable(path){
+  return p.remote?.kind!=='folder'&&(p.directories??[]).includes(path)&&![...Object.keys(p.files),...p.directories].some(other=>other.startsWith(path+'/'));
+}
+function removeDirectory(path){
+  // The directories above stay, even if they were created together with this one
+  const parent=path.includes('/')?[path.slice(0,path.lastIndexOf('/'))]:[];
+  p.directories=[...new Set([...p.directories.filter(other=>other!==path),...parent])];save();renderTree();
+}
+id('add').onclick=()=>addFile();
+id('add-directory').onclick=()=>addDirectory();
 /// Params: isFresh = whether the files have just been read from their place
 function selectProject(name,isFresh=false){
   flush();
@@ -252,7 +305,7 @@ function mainFile(files){
   return 'source/app.d' in files?'source/app.d':Object.keys(files).filter(f=>f.endsWith('.d')).sort()[0]??['dub.json','dub.sdl','README.md'].find(f=>f in files)??Object.keys(files).sort()[0];
 }
 function addProject(name,files){
-  db.projects[name]={files,active:mainFile(files),tabs:[mainFile(files)]};selectProject(name);
+  db.projects[name]={files,times:Object.fromEntries(Object.keys(files).map(path=>[path,Date.now()])),active:mainFile(files),tabs:[mainFile(files)]};selectProject(name);
 }
 // The local server adds a choice of templates here.
 let chooseTemplate=null;
@@ -270,27 +323,14 @@ function showProjects(selected){
   lucide.createIcons();
 }
 id('spaces').onclick=id('project').onclick=()=>showProjects();
-id('search').onclick=()=>{
-  const field=modal('Im Projekt suchen','Suchbegriff',()=>results.firstChild?.click());
-  const results=document.createElement('div');body.append(results);
-  field.oninput=()=>{
-    results.replaceChildren();if(!field.value)return;
-    for(const [file,src] of Object.entries(p.files))src.split('\n').forEach((line,i)=>{
-      if(results.childElementCount<100&&line.toLowerCase().includes(field.value.toLowerCase())){
-        const b=button(results,'',()=>{dialog.close();openFile(file,i)});
-        b.textContent=file+':'+(i+1)+' · '+line.trim();b.style.whiteSpace='normal';
-      }
-    });
-    if(!results.children.length)results.textContent='Keine Treffer';
-  };
-};
-function font(){cm.getWrapperElement().style.fontSize=db.font+'px';cm.refresh()}
+function font(){document.documentElement.style.setProperty('--code-size',db.font+'px');cm.refresh();panes?.refresh()}
 id('settings').onclick=()=>{
   const f=modal('Schriftgröße in Pixeln','12 bis 24',v=>{db.font=Number(v);font();save();dialog.close()});
   f.type='number';f.min=12;f.max=24;f.value=db.font;confirmButton('Übernehmen');
 };
 id('zip').onclick=()=>{
   const entries=Object.fromEntries(Object.entries(p.files).map(([path,src])=>[db.name+'/'+path,fflate.strToU8(src)]));
+  for(const path of directories())if(!Object.keys(p.files).some(f=>f.startsWith(path+'/')))entries[db.name+'/'+path+'/']=new Uint8Array();
   const a=document.createElement('a');a.download=db.name+'.zip';a.href=URL.createObjectURL(new Blob([fflate.zipSync(entries)],{type:'application/zip'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 };
 sidebar(innerWidth>850);font();openFile(p.active);validate();

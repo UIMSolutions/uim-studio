@@ -10,6 +10,7 @@ if ('server' in document.documentElement.dataset) {
     flush();
     endSession();
     active = name;
+    document.dispatchEvent(new Event('toolopen'));
     tool.hidden = false;
     message.replaceChildren();
     for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === name);
@@ -34,8 +35,13 @@ if ('server' in document.documentElement.dataset) {
     cm.refresh();
   }
   for (const b of document.querySelectorAll('[data-tool]'))
-    b.onclick = () => active === b.dataset.tool ? close() : show(b.dataset.tool);
+    b.onclick = () => active !== b.dataset.tool ? show(b.dataset.tool) : tool.hidden ? tool.hidden = false : close();
   id('tool-close').onclick = close;
+  // A hidden tool keeps its content, also a running debugger
+  new MutationObserver(() => {
+    for (const b of document.querySelectorAll('[data-tool]')) b.classList.toggle('on', !tool.hidden && b.dataset.tool === active);
+    if (!tool.hidden) document.dispatchEvent(new Event('toolopen'));
+  }).observe(tool, {attributes: true, attributeFilter: ['hidden']});
   document.addEventListener('projectchange', () => { endSession(); if (active) show(active); });
 
   // Settings of the project, stored as one of its files
@@ -350,6 +356,7 @@ if ('server' in document.documentElement.dataset) {
     const word = cm.getRange(anchor, head).trim();
     if (/^\w+$/.test(word)) show('analysis', {text: word, locals: 'true'});
   }, 'F5': () => {
+    if (active === 'build' && tool.hidden) { tool.hidden = false; return; }
     const run = active === 'build' && content.querySelector('[hx-post="/ui/build/run"]');
     if (run) run.click(); else show('build');
   }});
