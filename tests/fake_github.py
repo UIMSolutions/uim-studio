@@ -43,7 +43,7 @@ class Repository:
         return self.trees[self.commits[self.branches[branch]]['tree']]
 
 
-def serve(port=0, context=None):
+def serve(port=0, context=None, host='127.0.0.1'):
     """Returns the server, whose attribute `repository` can be changed."""
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *arguments):
@@ -143,13 +143,12 @@ def serve(port=0, context=None):
 
         do_POST = do_PATCH = handle_request
 
-    server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    server = ThreadingHTTPServer((host, port), Handler)
     if context:
         server.socket = context.wrap_socket(server.socket, server_side=True)
     server.repository = Repository()
-    server.address = f'http{"s" if context else ""}://127.0.0.1:{server.server_port}'
-    # Another host than the interface, like codeload.github.com. The studio only accepts that with HTTPS.
-    server.archive = f'https://localhost:{server.server_port}' if context else server.address
+    server.address = f'http{"s" if context else ""}://{host}:{server.server_port}'
+    server.archive = server.address
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 

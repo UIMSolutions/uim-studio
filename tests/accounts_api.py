@@ -279,11 +279,15 @@ def test_certificates(work):
     """A server with a certificate that nobody trusts must not get a token."""
     key, certificate = Path(work, 'key.pem'), Path(work, 'certificate.pem')
     subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=127.0.0.1',
-                    '-addext', 'subjectAltName=IP:127.0.0.1,DNS:127.0.0.1,DNS:localhost', '-keyout', key, '-out', certificate],
+                    '-addext', 'subjectAltName=IP:127.0.0.1,IP:127.0.0.2,DNS:127.0.0.1,DNS:127.0.0.2,DNS:localhost', '-keyout', key, '-out', certificate],
                    check=True, stderr=subprocess.DEVNULL)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certificate, key)
     github = fake_github.serve(context=context)
+    # Use a distinct HTTPS host without relying on localhost address-family ordering.
+    archives = fake_github.serve(context=context, host='127.0.0.2')
+    archives.repository = github.repository
+    github.archive = archives.address
     for trusted, status in ((None, 503), (str(certificate), 200)):
         settings = {'github_certificates': trusted} if trusted else {}
         with Studio(work, github_api=github.address, token='secret-secret-secret', **settings) as studio:
@@ -324,7 +328,6 @@ with tempfile.TemporaryDirectory() as work:
         client.call(403, 'PUT', 'profile/github', {'token': fake_github.TOKEN})
         client.call(200, 'POST', 'github/read', {'repository': 'octo/tool'})
         client.call(404, 'GET', 'users')
-    test_certificates(work)
     print('ok github')
 
 
@@ -363,3 +366,8 @@ with tempfile.TemporaryDirectory() as work:
     Path(work, 'dist').symlink_to(root / 'dist')
     test_public(work)
     print('ok public server')
+
+with tempfile.TemporaryDirectory() as work:
+    Path(work, 'dist').symlink_to(root / 'dist')
+    test_certificates(work)
+    print('ok github certificates')
