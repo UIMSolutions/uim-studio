@@ -279,11 +279,15 @@ def test_certificates(work):
     """A server with a certificate that nobody trusts must not get a token."""
     key, certificate = Path(work, 'key.pem'), Path(work, 'certificate.pem')
     subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=127.0.0.1',
-                    '-addext', 'subjectAltName=IP:127.0.0.1,DNS:127.0.0.1,DNS:localhost', '-keyout', key, '-out', certificate],
+                    '-addext', 'subjectAltName=IP:127.0.0.1,IP:127.0.0.2,DNS:127.0.0.1,DNS:127.0.0.2,DNS:localhost', '-keyout', key, '-out', certificate],
                    check=True, stderr=subprocess.DEVNULL)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certificate, key)
     github = fake_github.serve(context=context)
+    # Use a distinct HTTPS host without relying on localhost address-family ordering.
+    archives = fake_github.serve(context=context, host='127.0.0.2')
+    archives.repository = github.repository
+    github.archive = archives.address
     for trusted, status in ((None, 503), (str(certificate), 200)):
         settings = {'github_certificates': trusted} if trusted else {}
         with Studio(work, github_api=github.address, token='secret-secret-secret', **settings) as studio:
@@ -324,5 +328,46 @@ with tempfile.TemporaryDirectory() as work:
         client.call(403, 'PUT', 'profile/github', {'token': fake_github.TOKEN})
         client.call(200, 'POST', 'github/read', {'repository': 'octo/tool'})
         client.call(404, 'GET', 'users')
-    test_certificates(work)
     print('ok github')
+
+
+def test_public(work):
+    host = 'studio.example.org'
+    headers = {'Host': host, 'Origin': 'https://' + host}
+    form = {**headers, 'Content-Type': 'application/x-www-form-urlencoded'}
+    password = 'public-test-password'
+    body = urlencode(dict(tenant='default', user='admin', password=password))
+    with Studio(work, accounts='true', public_url=headers['Origin'], admin_password=password) as studio:
+        browser = studio.client()
+        assert browser.raw('GET', '/login')[0] == 403
+        assert browser.raw('POST', '/login', body, {**form, 'Origin': ''})[0] == 403
+        assert browser.raw('GET', '/api/v1/profile', headers=headers)[0] == 401
+        assert browser.raw('POST', '/api/v1/session/logout', headers=headers)[0] == 401
+        status, _, response = browser.raw('POST', '/login', body, form)
+        assert status == 303, status
+        cookie = response.getheader('Set-Cookie')
+        assert cookie.startswith('__Host-') and 'Secure' in cookie and 'HttpOnly' in cookie
+        assert 'SameSite=Strict' in cookie and 'Domain=' not in cookie
+        browser.cookie = cookie.split(';')[0]
+        status, _, response = browser.raw('GET', '/api/v1/profile', headers=headers)
+        assert status == 200 and response.getheader('Cache-Control') == 'no-store'
+        assert response.getheader('Strict-Transport-Security') == 'max-age=31536000'
+        for change in ({'Origin': 'null'}, {'Origin': 'https://other.example.org'},
+                       {'Sec-Fetch-Site': 'same-site'}, {'X-UIM-Studio': '0'}):
+            assert browser.raw('POST', '/api/v1/session/logout', headers={**headers, **change})[0] == 403
+        assert browser.raw('POST', '/ui/profile', headers={'Host': host})[0] == 403
+        assert browser.raw('POST', '/api/v1/session/logout', headers=headers)[0] == 200
+        assert browser.raw('GET', '/api/v1/profile', headers=headers)[0] == 401
+    with Studio(work, accounts='true', public_url=headers['Origin']) as studio:
+        assert studio.client().raw('GET', '/login', headers=headers)[0] == 200
+
+
+with tempfile.TemporaryDirectory() as work:
+    Path(work, 'dist').symlink_to(root / 'dist')
+    test_public(work)
+    print('ok public server')
+
+with tempfile.TemporaryDirectory() as work:
+    Path(work, 'dist').symlink_to(root / 'dist')
+    test_certificates(work)
+    print('ok github certificates')

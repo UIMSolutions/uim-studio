@@ -31,7 +31,7 @@ int serve(Platform platform, void delegate() started = null) {
     if (platform.accounts) {
         import std.stdio : stderr;
         // Not in the log, because it could be stored
-        if (const password = platform.accounts.initialize(platform.settings.adminPassword))
+        if (const password = platform.accounts.initialize(platform.settings.adminPassword, platform.settings.publicServer))
             stderr.writefln("Mandant %s, Benutzer %s, Passwort %s. Bitte nach dem ersten Anmelden ändern.",
                 platform.accounts.firstTenant, platform.accounts.firstUser, password);
     }

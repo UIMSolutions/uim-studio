@@ -15,9 +15,13 @@ final class Guard {
     private string token;
     private string cookieName;
     private bool hasAccounts;
+    private bool publicServer;
+    private bool secure;
 
     this(Settings settings) {
         hasAccounts = settings.accounts;
+        publicServer = settings.publicServer;
+        secure = settings.origin.startsWith("https://");
         host = settings.host;
         origin = settings.origin;
         token = settings.token;
@@ -31,6 +35,21 @@ final class Guard {
         response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; "
             ~ "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
             ~ "form-action 'self'";
+        if (hasAccounts || token.length) response.headers["Cache-Control"] = "no-store";
+        if (publicServer) {
+            response.headers["Strict-Transport-Security"] = "max-age=31536000";
+            response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+            response.headers["Cross-Origin-Resource-Policy"] = "same-origin";
+            response.headers["Cross-Origin-Opener-Policy"] = "same-origin";
+            import vibe.http.common : HTTPMethod;
+            const site = request.headers.get("Sec-Fetch-Site", "");
+            if ((site.length && site != "same-origin" && site != "none")
+                || (request.method != HTTPMethod.GET && request.method != HTTPMethod.HEAD
+                    && request.headers.get("Origin", "") != origin)) {
+                response.writeBody("Forbidden", HttpStatus.Forbidden, "text/plain");
+                return;
+            }
+        }
         if (request.headers.get("Host", "") != host) {
             response.writeBody("Invalid host", HttpStatus.Forbidden, "text/plain");
             return;
@@ -41,6 +60,7 @@ final class Guard {
             if (path == "/" && isToken(request.query.get("token", ""))) {
                 auto cookie = response.setCookie(cookieName, token, "/", Cookie.Encoding.none);
                 cookie.httpOnly = true;
+                cookie.secure = secure;
                 cookie.sameSite = Cookie.SameSite.strict;
                 response.headers["Cache-Control"] = "no-store";
                 response.redirect("/");

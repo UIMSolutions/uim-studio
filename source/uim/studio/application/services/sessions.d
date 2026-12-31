@@ -13,6 +13,7 @@ final class Sessions {
     private enum freeAttempts = 5;
     private struct Session { string tenant; string user; MonoTime end; }
     private struct Failures { uint count; MonoTime next; }
+    private MonoTime nextSweep;
     private Secrets secrets;
     private Session[string] sessions;    /// By the hash of the token
     private Failures[string] failures;
@@ -66,8 +67,14 @@ final class Sessions {
         if (auto entry = key in failures)
             enforce!UnauthorizedException(entry.next <= time, "Zu viele Fehlversuche. Bitte etwas warten.");
         // Counts at once, so that parallel attempts are limited too
-        if (failures.length >= maxEntries)
-            foreach (other; failures.keys) if (failures[other].next + 1.hours <= time) failures.remove(other);
+        if (failures.length >= maxEntries && (key !in failures)) {
+            if (nextSweep <= time) {
+                nextSweep = time + 1.minutes;
+                foreach (other; failures.keys)
+                    if (failures[other].next + 1.hours <= time) failures.remove(other);
+            }
+            enforce!UnauthorizedException(failures.length < maxEntries, "Zu viele Fehlversuche. Bitte etwas warten.");
+        }
         auto entry = &failures.require(key, Failures.init);
         entry.count++;
         if (entry.count >= freeAttempts) {
@@ -106,4 +113,12 @@ unittest {
     sessions.checkAttempt("a");
     sessions.clearAttempts("a");
     sessions.checkAttempt("a");
+
+    import std.conv : to;
+    auto full = new Sessions(new FakeSecrets, () => time);
+    foreach (i; 0 .. Sessions.maxEntries) full.checkAttempt(i.to!string);
+    assertThrown!UnauthorizedException(full.checkAttempt("overflow"));
+    full.checkAttempt("0");
+    time += 2.hours;
+    full.checkAttempt("overflow");
 }
