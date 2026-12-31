@@ -46,6 +46,8 @@ struct Settings {
     string logLevel = "info";
     Compiler[] compilers;
 
+    bool publicServer() const { return publicUrl.length != 0 || address != "127.0.0.1"; }
+
     bool usesTls() const { return tlsCertificate.length > 0; }
 
     /// Address in the browser, without a slash at the end.
@@ -123,8 +125,16 @@ struct Settings {
             "server.publicUrl has to look like https://studio.example.org");
         enforce!ValidationException(validOrigin(githubApi) || validOrigin(githubApi.chompSuffix("/api/v3")),
             "github.api has to look like https://api.github.com or https://github.example.org/api/v3");
-        enforce!ValidationException(address == "127.0.0.1" || (accounts && publicUrl.startsWith("https://")),
-            "Other values of server.address need accounts.enabled and a server.publicUrl with https");
+        enforce!ValidationException(address == "127.0.0.1" || usesTls,
+            "Non-loopback listeners require a TLS certificate and key");
+        if (publicServer) {
+            enforce!ValidationException(accounts && publicUrl.startsWith("https://"),
+                "Public servers require accounts.enabled and an HTTPS server.publicUrl");
+            enforce!ValidationException(!network && !readable.length && !mounts.length,
+                "Public servers cannot grant network access, shared read paths or extra build mounts");
+            enforce!ValidationException(githubApi.startsWith("https://"),
+                "Public servers require HTTPS for github.api");
+        }
         if (accounts) {
             enforce!ValidationException(!token.length, "server.token cannot be combined with accounts.enabled");
             enforce!ValidationException(!folders, "access.folders cannot be combined with accounts.enabled");
@@ -303,9 +313,17 @@ unittest {
     settings = loadSettings(null, ["STUDIO_ACCOUNTS": "true", "STUDIO_ACCESS_NETWORK": "true"]);
     assert(settings.accounts && !settings.token.length && settings.isProtected);
     settings = loadSettings(null, ["STUDIO_ACCOUNTS": "true", "STUDIO_ADDRESS": "0.0.0.0",
+        "STUDIO_TLS_CERTIFICATE": "cert.pem", "STUDIO_TLS_KEY": "key.pem",
         "STUDIO_PUBLIC_URL": "https://studio.example.org"]);
     assert(settings.origin == "https://studio.example.org" && settings.host == "studio.example.org");
-    foreach (bad; [["STUDIO_ADDRESS": "0.0.0.0"], ["STUDIO_ACCOUNTS": "true", "STUDIO_ADDRESS": "0.0.0.0"],
+    enum url = "https://studio.example.org";
+    assert(loadSettings(null, ["STUDIO_ACCOUNTS": "true", "STUDIO_PUBLIC_URL": url]).publicServer);
+    foreach (bad; [["STUDIO_PUBLIC_URL": url],
+        ["STUDIO_ACCOUNTS": "true", "STUDIO_PUBLIC_URL": url, "STUDIO_ADDRESS": "0.0.0.0"],
+        ["STUDIO_ACCOUNTS": "true", "STUDIO_PUBLIC_URL": url, "STUDIO_ACCESS_NETWORK": "true"],
+        ["STUDIO_ACCOUNTS": "true", "STUDIO_PUBLIC_URL": url, "STUDIO_ACCESS_READ": "/srv/a"],
+        ["STUDIO_ACCOUNTS": "true", "STUDIO_PUBLIC_URL": url, "STUDIO_BUILD_MOUNTS": "/opt"],
+        ["STUDIO_ADDRESS": "0.0.0.0"], ["STUDIO_ACCOUNTS": "true", "STUDIO_ADDRESS": "0.0.0.0"],
         ["STUDIO_ACCOUNTS": "true", "STUDIO_ACCESS_FOLDERS": "true"], ["STUDIO_ACCOUNTS": "true", "STUDIO_SANDBOX": "off"],
         ["STUDIO_ACCOUNTS": "true", "STUDIO_ACCESS_WRITE": "/srv/a"], ["STUDIO_ACCOUNTS": "true", "STUDIO_STORAGE": "memory"],
         ["STUDIO_PUBLIC_URL": "http://studio.example.org"], ["STUDIO_PUBLIC_URL": "https://a/b"],

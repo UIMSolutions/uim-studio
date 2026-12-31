@@ -326,3 +326,40 @@ with tempfile.TemporaryDirectory() as work:
         client.call(404, 'GET', 'users')
     test_certificates(work)
     print('ok github')
+
+
+def test_public(work):
+    host = 'studio.example.org'
+    headers = {'Host': host, 'Origin': 'https://' + host}
+    form = {**headers, 'Content-Type': 'application/x-www-form-urlencoded'}
+    password = 'public-test-password'
+    body = urlencode(dict(tenant='default', user='admin', password=password))
+    with Studio(work, accounts='true', public_url=headers['Origin'], admin_password=password) as studio:
+        browser = studio.client()
+        assert browser.raw('GET', '/login')[0] == 403
+        assert browser.raw('POST', '/login', body, {**form, 'Origin': ''})[0] == 403
+        assert browser.raw('GET', '/api/v1/profile', headers=headers)[0] == 401
+        assert browser.raw('POST', '/api/v1/session/logout', headers=headers)[0] == 401
+        status, _, response = browser.raw('POST', '/login', body, form)
+        assert status == 303, status
+        cookie = response.getheader('Set-Cookie')
+        assert cookie.startswith('__Host-') and 'Secure' in cookie and 'HttpOnly' in cookie
+        assert 'SameSite=Strict' in cookie and 'Domain=' not in cookie
+        browser.cookie = cookie.split(';')[0]
+        status, _, response = browser.raw('GET', '/api/v1/profile', headers=headers)
+        assert status == 200 and response.getheader('Cache-Control') == 'no-store'
+        assert response.getheader('Strict-Transport-Security') == 'max-age=31536000'
+        for change in ({'Origin': 'null'}, {'Origin': 'https://other.example.org'},
+                       {'Sec-Fetch-Site': 'same-site'}, {'X-UIM-Studio': '0'}):
+            assert browser.raw('POST', '/api/v1/session/logout', headers={**headers, **change})[0] == 403
+        assert browser.raw('POST', '/ui/profile', headers={'Host': host})[0] == 403
+        assert browser.raw('POST', '/api/v1/session/logout', headers=headers)[0] == 200
+        assert browser.raw('GET', '/api/v1/profile', headers=headers)[0] == 401
+    with Studio(work, accounts='true', public_url=headers['Origin']) as studio:
+        assert studio.client().raw('GET', '/login', headers=headers)[0] == 200
+
+
+with tempfile.TemporaryDirectory() as work:
+    Path(work, 'dist').symlink_to(root / 'dist')
+    test_public(work)
+    print('ok public server')

@@ -25,8 +25,10 @@ final class ManageAccounts {
 
     /// Create the first account if there is no tenant yet.
     /// Returns: the password if it was generated
-    string initialize(string password) {
+    string initialize(string password, bool requirePassword = false) {
         if (stores.tenants.list.length) return null;
+        enforce!ValidationException(!requirePassword || password.length >= 16,
+            "Set STUDIO_ADMIN_PASSWORD (at least 16 bytes) for the first public start");
         const isGenerated = !password.length;
         if (isGenerated) password = secrets.randomToken[0 .. 20];
         validatePassword(password);

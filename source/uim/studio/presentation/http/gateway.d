@@ -23,6 +23,7 @@ final class Gateway {
         this.platform = platform;
         // Cookies are shared between all ports of a computer
         cookieName = "uim-studio-session-" ~ platform.settings.port.to!string;
+        if (platform.settings.publicServer) cookieName = "__Host-" ~ cookieName;
         if (platform.accounts) platform.accounts.onRevoked = (tenant, user) {
             platform.sessions.closeAll(tenant, user);
             const key = tenant ~ "/" ~ user;
@@ -114,6 +115,11 @@ final class Gateway {
     }
 
     private void logout(HTTPServerRequest request, HTTPServerResponse response) {
+        Identity identity;
+        if (!findIdentity(request, identity)) {
+            response.writeBody(`{"error":"Bitte anmelden."}`, HttpStatus.Unauthorized, "application/json");
+            return;
+        }
         platform.sessions.close(request.cookies.get(cookieName, ""));
         auto cookie = response.setCookie(cookieName, "", "/", Cookie.Encoding.none);
         setProtection(cookie);
